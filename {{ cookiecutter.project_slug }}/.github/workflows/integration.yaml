@@ -1,4 +1,4 @@
-{% raw %}name: Integration Tests
+name: Integration Tests
 
 on:
   push:
@@ -6,13 +6,21 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: integration-{% raw %}${{ github.ref }}{% endraw %}
+  cancel-in-progress: true
+
 jobs:
   test-postgres:
     name: Test against PostgreSQL
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     services:
       postgres:
-        image: postgres:17
+        image: postgres:17.12
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -25,20 +33,15 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Set up Go
-        uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: '.go-version'
-
+          cache: true
       - name: Download dependencies
         run: go mod download
-
-{% endraw %}
       - name: Run tests against PostgreSQL
         env:
-          APP_DATABASE_DRIVER: postgres
-          APP_DATABASE_DSN: postgres://postgres:postgres@localhost:5432/app?sslmode=disable
-        run: go test -race -count=1 ./test/service/...{% if cookiecutter.include_web == "y" %} ./test/handler/...{% endif %}
+          APP_DATABASE__DRIVER: postgres
+          APP_DATABASE__DSN: postgres://postgres:postgres@localhost:5432/app?sslmode=disable
+        run: go test -race -count=1 -p 4 ./test/...

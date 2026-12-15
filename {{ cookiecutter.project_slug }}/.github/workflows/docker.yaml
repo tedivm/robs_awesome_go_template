@@ -1,4 +1,5 @@
 name: Docker
+
 on:
   push:
     branches: [main]
@@ -6,17 +7,25 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-{% raw %}${{ github.ref }}{% endraw %}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: docker/setup-qemu-action@v4
-      - uses: docker/setup-buildx-action@v4
-      - uses: docker/login-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
 {% raw %}
         if: github.event_name != 'pull_request'
 {% endraw %}
@@ -30,97 +39,107 @@ jobs:
         id: tags
         shell: bash
         run: |
-          ref="{% raw %}${{ github.ref_name }}{% endraw %}"
+{% raw %}
+          ref="${{ github.ref_name }}"
+{% endraw %}
+          ref="${ref//\//-}"
           if [[ "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             ver="${ref#v}"
             major="${ver%%.*}"
             minor_full="${ver#*.}"
             minor="${minor_full%%.*}"
-            echo "t1=web-${ref}" >> $GITHUB_OUTPUT
-            echo "t2=web-v${major}" >> $GITHUB_OUTPUT
-            echo "t3=web-v${major}.${minor}" >> $GITHUB_OUTPUT
+            echo "w1=web-${ref}" >> "$GITHUB_OUTPUT"
+            echo "w2=web-v${major}" >> "$GITHUB_OUTPUT"
+            echo "w3=web-v${major}.${minor}" >> "$GITHUB_OUTPUT"
           else
-            echo "t1=web-${ref}" >> $GITHUB_OUTPUT
-            echo "t2=web-${ref}" >> $GITHUB_OUTPUT
-            echo "t3=web-${ref}" >> $GITHUB_OUTPUT
+            echo "w1=web-${ref}" >> "$GITHUB_OUTPUT"
+            echo "w2=web-${ref}" >> "$GITHUB_OUTPUT"
+            echo "w3=web-${ref}" >> "$GITHUB_OUTPUT"
           fi
 {% if cookiecutter.include_cli == "y" and cookiecutter.include_orm == "y" %}
-          ref="{% raw %}${{ github.ref_name }}{% endraw %}"
           if [[ "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             ver="${ref#v}"
             major="${ver%%.*}"
             minor_full="${ver#*.}"
             minor="${minor_full%%.*}"
-            echo "c1=cli-${ref}" >> $GITHUB_OUTPUT
-            echo "c2=cli-v${major}" >> $GITHUB_OUTPUT
-            echo "c3=cli-v${major}.${minor}" >> $GITHUB_OUTPUT
+            echo "c1=cli-${ref}" >> "$GITHUB_OUTPUT"
+            echo "c2=cli-v${major}" >> "$GITHUB_OUTPUT"
+            echo "c3=cli-v${major}.${minor}" >> "$GITHUB_OUTPUT"
           else
-            echo "c1=cli-${ref}" >> $GITHUB_OUTPUT
-            echo "c2=cli-${ref}" >> $GITHUB_OUTPUT
-            echo "c3=cli-${ref}" >> $GITHUB_OUTPUT
+            echo "c1=cli-${ref}" >> "$GITHUB_OUTPUT"
+            echo "c2=cli-${ref}" >> "$GITHUB_OUTPUT"
+            echo "c3=cli-${ref}" >> "$GITHUB_OUTPUT"
           fi
 {% endif %}{% if cookiecutter.include_workers == "y" %}
-          ref="{% raw %}${{ github.ref_name }}{% endraw %}"
           if [[ "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             ver="${ref#v}"
             major="${ver%%.*}"
             minor_full="${ver#*.}"
             minor="${minor_full%%.*}"
-            echo "w1=worker-${ref}" >> $GITHUB_OUTPUT
-            echo "w2=worker-v${major}" >> $GITHUB_OUTPUT
-            echo "w3=worker-v${major}.${minor}" >> $GITHUB_OUTPUT
+            echo "k1=worker-${ref}" >> "$GITHUB_OUTPUT"
+            echo "k2=worker-v${major}" >> "$GITHUB_OUTPUT"
+            echo "k3=worker-v${major}.${minor}" >> "$GITHUB_OUTPUT"
           else
-            echo "w1=worker-${ref}" >> $GITHUB_OUTPUT
-            echo "w2=worker-${ref}" >> $GITHUB_OUTPUT
-            echo "w3=worker-${ref}" >> $GITHUB_OUTPUT
+            echo "k1=worker-${ref}" >> "$GITHUB_OUTPUT"
+            echo "k2=worker-${ref}" >> "$GITHUB_OUTPUT"
+            echo "k3=worker-${ref}" >> "$GITHUB_OUTPUT"
           fi
 {% endif %}
 {% if cookiecutter.include_web == "y" %}
-      - name: Build and push web
-        if: github.event_name != 'pull_request'
-        uses: docker/build-push-action@v7
+      - name: Build web image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          target: web-build
+          target: web
           platforms: linux/amd64,linux/arm64
           cache-from: type=gha,scope=web
           cache-to: type=gha,scope=web,mode=max
 {% raw %}
-          push: true
-          tags: |
-            ghcr.io/${{ github.repository }}:${{ steps.tags.outputs.t1 }}
-            ghcr.io/${{ github.repository }}:${{ steps.tags.outputs.t2 }}
-            ghcr.io/${{ github.repository }}:${{ steps.tags.outputs.t3 }}
-{% endraw %}{% endif %}{% if cookiecutter.include_cli == "y" and cookiecutter.include_orm == "y" %}
-      - name: Build and push CLI
-        if: github.event_name != 'pull_request'
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          target: cli-build
-          platforms: linux/amd64,linux/arm64
-          cache-from: type=gha,scope=cli
-          cache-to: type=gha,scope=cli,mode=max
-{% raw %}
-          push: true
-          tags: |
-            ghcr.io/${{ github.repository }}:${{ steps.tags.outputs.c1 }}
-            ghcr.io/${{ github.repository }}:${{ steps.tags.outputs.c2 }}
-            ghcr.io/${{ github.repository }}:${{ steps.tags.outputs.c3 }}
-{% endraw %}{% endif %}{% if cookiecutter.include_workers == "y" %}
-      - name: Build and push worker
-        if: github.event_name != 'pull_request'
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          target: worker-build
-          platforms: linux/amd64,linux/arm64
-          cache-from: type=gha,scope=worker
-          cache-to: type=gha,scope=worker,mode=max
-{% raw %}
-          push: true
+          push: ${{ github.event_name != 'pull_request' }}
           tags: |
             ghcr.io/${{ github.repository }}:${{ steps.tags.outputs.w1 }}
             ghcr.io/${{ github.repository }}:${{ steps.tags.outputs.w2 }}
             ghcr.io/${{ github.repository }}:${{ steps.tags.outputs.w3 }}
+          build-args: |
+            VERSION=${{ github.ref_name }}
+            COMMIT=${{ github.sha }}
+            DATE=${{ github.run_started_at }}
+{% endraw %}{% endif %}{% if cookiecutter.include_cli == "y" and cookiecutter.include_orm == "y" %}
+      - name: Build CLI image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: cli
+          platforms: linux/amd64,linux/arm64
+          cache-from: type=gha,scope=cli
+          cache-to: type=gha,scope=cli,mode=max
+{% raw %}
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: |
+            ghcr.io/${{ github.repository }}:${{ steps.tags.outputs.c1 }}
+            ghcr.io/${{ github.repository }}:${{ steps.tags.outputs.c2 }}
+            ghcr.io/${{ github.repository }}:${{ steps.tags.outputs.c3 }}
+          build-args: |
+            VERSION=${{ github.ref_name }}
+            COMMIT=${{ github.sha }}
+            DATE=${{ github.run_started_at }}
+{% endraw %}{% endif %}{% if cookiecutter.include_workers == "y" %}
+      - name: Build worker image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: worker
+          platforms: linux/amd64,linux/arm64
+          cache-from: type=gha,scope=worker
+          cache-to: type=gha,scope=worker,mode=max
+{% raw %}
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: |
+            ghcr.io/${{ github.repository }}:${{ steps.tags.outputs.k1 }}
+            ghcr.io/${{ github.repository }}:${{ steps.tags.outputs.k2 }}
+            ghcr.io/${{ github.repository }}:${{ steps.tags.outputs.k3 }}
+          build-args: |
+            VERSION=${{ github.ref_name }}
+            COMMIT=${{ github.sha }}
+            DATE=${{ github.run_started_at }}
 {% endraw %}{% endif %}

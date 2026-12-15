@@ -4,6 +4,7 @@ server:
   environment: development
   read_timeout: 30
   write_timeout: 30
+  request_timeout: 30
   rate_limit: 100
 
 {% endif %}
@@ -14,6 +15,7 @@ database:
   max_open_conns: 25
   max_idle_conns: 5
   conn_max_lifetime: 3600
+  migration_timeout: 300
 
 {% endif %}
 {% if cookiecutter.include_workers == "y" %}
@@ -29,8 +31,11 @@ log:
 {% if cookiecutter.include_web == "y" %}
 auth:
   auth_method: api_key
-  jwt_secret: ""
-  api_key: ""
+  # Development-only defaults. Production validation rejects these values;
+  # override them with real secrets via APP_AUTH__JWT_SECRET and
+  # APP_AUTH__API_KEY.
+  jwt_secret: "dev-jwt-secret-change-me"
+  api_key: "dev-api-key-change-me"
 
 cors:
   allowed_origins: []
@@ -38,6 +43,7 @@ cors:
     - GET
     - POST
     - PUT
+    - PATCH
     - DELETE
     - OPTIONS
   allowed_headers:

@@ -34,21 +34,23 @@ type Config struct {
 {% if cookiecutter.include_web == "y" %}
 // ServerConfig holds server configuration.
 type ServerConfig struct {
-	Port         int    `koanf:"port"`
-	Environment  string `koanf:"environment"`
-	ReadTimeout  int    `koanf:"read_timeout"`
-	WriteTimeout int    `koanf:"write_timeout"`
-	RateLimit    int    `koanf:"rate_limit"`
+	Port           int    `koanf:"port"`
+	Environment    string `koanf:"environment"`
+	ReadTimeout    int    `koanf:"read_timeout"`
+	WriteTimeout   int    `koanf:"write_timeout"`
+	RequestTimeout int    `koanf:"request_timeout"`
+	RateLimit      int    `koanf:"rate_limit"`
 }
 
 {% endif %}{% if cookiecutter.include_orm == "y" %}
 // DatabaseConfig holds database configuration.
 type DatabaseConfig struct {
-	Driver          string `koanf:"driver"`
-	DSN             string `koanf:"dsn"`
-	MaxOpenConns    int    `koanf:"max_open_conns"`
-	MaxIdleConns    int    `koanf:"max_idle_conns"`
-	ConnMaxLifetime int    `koanf:"conn_max_lifetime"`
+	Driver           string `koanf:"driver"`
+	DSN              string `koanf:"dsn"`
+	MaxOpenConns     int    `koanf:"max_open_conns"`
+	MaxIdleConns     int    `koanf:"max_idle_conns"`
+	ConnMaxLifetime  int    `koanf:"conn_max_lifetime"`
+	MigrationTimeout int    `koanf:"migration_timeout"`
 }
 
 {% endif %}{% if cookiecutter.include_workers == "y" %}
@@ -68,8 +70,8 @@ type LogConfig struct {
 {% if cookiecutter.include_web == "y" %}
 // AuthConfig holds authentication configuration.
 // AuthMethod controls the authentication mode:
-//   - "none": authentication is disabled (all requests pass through)
-//   - "api_key": requires a valid API key to obtain JWT tokens (default)
+//   - "api_key": requires an API key to obtain JWT tokens (default)
+//   - "none": disables authentication; only permitted in development
 type AuthConfig struct {
 	AuthMethod string `koanf:"auth_method"`
 	JwtSecret  string `koanf:"jwt_secret"`
@@ -84,6 +86,15 @@ type CorsConfig struct {
 }
 {% endif %}
 
+const (
+	// DevelopmentJWTSecret is the placeholder secret shipped in the default
+	// development config. Production validation rejects it.
+	DevelopmentJWTSecret = "dev-jwt-secret-change-me"
+	// DevelopmentAPIKey is the placeholder API key shipped in the default
+	// development config. Production validation rejects it.
+	DevelopmentAPIKey = "dev-api-key-change-me"
+)
+
 // Validate checks the configuration for common misconfigurations.
 func (c *Config) Validate() error {
 {% if cookiecutter.include_web == "y" %}
@@ -97,8 +108,11 @@ func (c *Config) Validate() error {
 	if c.Server.WriteTimeout < 0 {
 		return errors.New("server write_timeout cannot be negative")
 	}
-	if c.Server.RateLimit < 0 {
-		return errors.New("server rate_limit cannot be negative")
+	if c.Server.RequestTimeout < 1 {
+		return fmt.Errorf("server request_timeout must be at least 1, got %d", c.Server.RequestTimeout)
+	}
+	if c.Server.RateLimit < 1 {
+		return fmt.Errorf("server rate_limit must be at least 1, got %d", c.Server.RateLimit)
 	}
 
 {% endif %}{% if cookiecutter.include_orm == "y" %}
@@ -109,7 +123,7 @@ func (c *Config) Validate() error {
 			return errors.New("postgres DSN is required when using postgres driver")
 		}
 	case "sqlite":
-		// SQLite can work without DSN (uses file:memory: by default)
+		// SQLite can use the configured file path or an in-memory DSN.
 	default:
 		return fmt.Errorf("unsupported database driver: %q", c.Database.Driver)
 	}
@@ -121,6 +135,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Database.ConnMaxLifetime < 0 {
 		return errors.New("database conn_max_lifetime cannot be negative")
+	}
+	if c.Database.MigrationTimeout < 0 {
+		return errors.New("database migration_timeout cannot be negative")
 	}
 
 {% endif %}	// Log validation
@@ -136,6 +153,26 @@ func (c *Config) Validate() error {
 	default:
 		return fmt.Errorf("unsupported log format: %q", c.Log.Format)
 	}
+{% if cookiecutter.include_web == "y" %}
+
+	// Auth validation fails closed: unknown methods and missing secrets are
+	// errors. Disabling authentication is only permitted in development.
+	switch c.Auth.AuthMethod {
+	case "api_key":
+		if c.Auth.JwtSecret == "" {
+			return errors.New("auth.jwt_secret must be set when auth_method is api_key")
+		}
+		if c.Auth.APIKey == "" {
+			return errors.New("auth.api_key must be set when auth_method is api_key")
+		}
+	case "none":
+		if c.Server.Environment != "development" {
+			return errors.New("auth_method=none is only permitted when server.environment is development")
+		}
+	default:
+		return fmt.Errorf("unsupported auth_method: %q (must be api_key or none)", c.Auth.AuthMethod)
+	}
+{% endif %}
 
 	return nil
 }
@@ -156,14 +193,15 @@ func (c *Config) ValidateForProduction() error {
 	}
 {% endif %}{% if cookiecutter.include_web == "y" %}
 
-	// Auth validation: if auth is enabled, secrets must be set
-	if c.Auth.AuthMethod != "none" {
-		if c.Auth.JwtSecret == "" {
-			return errors.New("jwt_secret must be set when auth is enabled")
-		}
-		if c.Auth.APIKey == "" {
-			return errors.New("api_key must be set when auth is enabled")
-		}
+	// Production deployments must replace the development credentials.
+	if c.Auth.AuthMethod == "none" {
+		return errors.New("auth_method=none is not permitted in production")
+	}
+	if c.Auth.JwtSecret == DevelopmentJWTSecret {
+		return errors.New("jwt_secret still uses the development default; set a real secret")
+	}
+	if c.Auth.APIKey == DevelopmentAPIKey {
+		return errors.New("api_key still uses the development default; set a real key")
 	}
 
 	// Require non-default port
@@ -180,34 +218,33 @@ func (c *Config) ValidateForProduction() error {
 func Load() (*Config, error) {
 	k := koanf.New(".")
 
-	// Load YAML config file (optional) — check CONFIG_PATH first, then default
 	configPath := os.Getenv("CONFIG_PATH")
+	explicit := configPath != ""
 	if configPath == "" {
 		configPath = "configs/config.yaml"
 	}
 	if _, err := os.Stat(configPath); err == nil {
-		if err := k.Load(file.Provider(configPath), yaml.Parser()); err != nil {
-			return nil, fmt.Errorf("failed to load config file: %w", err)
+		if loadErr := k.Load(file.Provider(configPath), yaml.Parser()); loadErr != nil {
+			return nil, fmt.Errorf("failed to load config file: %w", loadErr)
+		}
+	} else if explicit {
+		return nil, fmt.Errorf("config file %q does not exist: %w", configPath, err)
+	}
+
+	// Load .env file into the process environment when present. Missing .env
+	// is fine; a malformed file is an error.
+	if _, err := os.Stat(".env"); err == nil {
+		if err := godotenv.Load(); err != nil {
+			return nil, fmt.Errorf("failed to load .env: %w", err)
 		}
 	}
 
-	// Load .env file into os.Env (optional — if it exists, its values populate environment).
-	// This allows .env to override YAML config via the env var loader below.
-	// godotenv.IgnoreMissing() prevents error if .env doesn't exist.
-	_ = godotenv.Load()
-
-	// Load environment variables with APP_ prefix.
-	// Use __ (double underscore) for nesting: APP_DATABASE__MAX_OPEN_CONNS → database.max_open_conns
-	// Section part (before __) has underscores converted to dots. Field part (after __) is preserved.
-	if err := k.Load(env.Provider("APP_", ".", func(s string) string {
-		key := strings.TrimPrefix(s, "APP_")
-		if idx := strings.Index(key, "__"); idx != -1 {
-			section := strings.ToLower(strings.ReplaceAll(key[:idx], "_", "."))
-			field := strings.ToLower(key[idx+2:])
-			return section + "." + field
-		}
-		return strings.ToLower(strings.ReplaceAll(key, "_", "."))
-	}), nil); err != nil {
+	// Load environment variables with the APP_ prefix. A name containing "__"
+	// is split into path segments, preserving single underscores inside each
+	// segment. APP_SECTION__FIELD_NAME maps to section.field_name, while a name
+	// with no "__" keeps the historical behavior of replacing every underscore
+	// with a dot (APP_DATABASE_DSN -> database.dsn).
+	if err := k.Load(env.Provider("APP_", ".", envKey), nil); err != nil {
 		return nil, fmt.Errorf("failed to load env vars: %w", err)
 	}
 
@@ -221,6 +258,19 @@ func Load() (*Config, error) {
 	}
 
 	return cfg, nil
+}
+
+// envKey maps an APP_-prefixed environment variable to a Koanf key path.
+func envKey(s string) string {
+	key := strings.TrimPrefix(s, "APP_")
+	if !strings.Contains(key, "__") {
+		return strings.ToLower(strings.ReplaceAll(key, "_", "."))
+	}
+	parts := strings.Split(key, "__")
+	for i := range parts {
+		parts[i] = strings.ToLower(parts[i])
+	}
+	return strings.Join(parts, ".")
 }
 
 func applyDefaults(k *koanf.Koanf) {
@@ -237,6 +287,9 @@ func applyDefaults(k *koanf.Koanf) {
 	}
 	if !k.Exists("server.write_timeout") {
 		k.Set("server.write_timeout", 30)
+	}
+	if !k.Exists("server.request_timeout") {
+		k.Set("server.request_timeout", 30)
 	}
 	if !k.Exists("server.rate_limit") {
 		k.Set("server.rate_limit", 100)
@@ -258,6 +311,9 @@ func applyDefaults(k *koanf.Koanf) {
 	}
 	if !k.Exists("database.conn_max_lifetime") {
 		k.Set("database.conn_max_lifetime", 3600)
+	}
+	if !k.Exists("database.migration_timeout") {
+		k.Set("database.migration_timeout", 300)
 	}
 
 {% endif %}{% if cookiecutter.include_workers == "y" %}
@@ -294,7 +350,7 @@ func applyDefaults(k *koanf.Koanf) {
 		k.Set("cors.allowed_origins", []string{})
 	}
 	if !k.Exists("cors.allowed_methods") {
-		k.Set("cors.allowed_methods", []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"})
+		k.Set("cors.allowed_methods", []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"})
 	}
 	if !k.Exists("cors.allowed_headers") {
 		k.Set("cors.allowed_headers", []string{"Content-Type", "Authorization"})

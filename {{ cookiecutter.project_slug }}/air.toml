@@ -1,5 +1,5 @@
 # Air configuration for hot reload during development
-# https://github.com/cosmtrek/air
+# https://github.com/air-verse/air
 
 root = "."
 tmp_dir = "tmp"
@@ -8,14 +8,14 @@ tmp_dir = "tmp"
   bin = "./tmp/main"
   cmd = "go build -o ./tmp/main ./cmd/{{ cookiecutter.project_slug }}"
   delay = 1000
-  exclude_dir = ["tmp", "vendor", "bin"]
+  exclude_dir = ["tmp", "vendor", "bin", "dist", "test", "docs", ".git"{% if cookiecutter.include_frontend == "y" and cookiecutter.include_web == "y" %}, "frontend", "cmd/{{ cookiecutter.project_slug }}/dist"{% endif %}]
   exclude_file = []
   exclude_regex = ["_test.go"]
   exclude_unchanged = true
   follow_symlink = false
   full_build = false
   include_dir = []
-  kill_delay = 0
+  kill_delay = 1000
   log = "air.log"
   poll = false
   poll_interval = 0

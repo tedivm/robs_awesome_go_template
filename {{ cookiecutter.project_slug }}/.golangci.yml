@@ -3,39 +3,83 @@ version: "2"
 run:
   timeout: 5m
 
-output:
-  formats:
-    text:
-      path: stdout
-      print-linter-name: true
-      print-issued-lines: true
-      colors: true
-
 linters:
   default: none
-  settings:
-    govet:
-      enable-all: true
-      disable:
-        - fieldalignment
   enable:
     - govet
     - ineffassign
     - staticcheck
     - unused
-  disable:
-    - gochecknoglobals
+    - depguard
+
+  settings:
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment
+        - shadow
+        - unusedwrite
+    depguard:
+      rules:
+        model-boundaries:
+          files:
+            - "**/internal/model/**"
+          deny:
+            - pkg: "{{ cookiecutter.import_path }}/internal/service"
+              desc: "models must not import services"
+            - pkg: "{{ cookiecutter.import_path }}/internal/handler"
+              desc: "models must not import handlers"
+            - pkg: "{{ cookiecutter.import_path }}/internal/app"
+              desc: "models must not import the app composition root"
+        config-boundaries:
+          files:
+            - "**/internal/config/**"
+          deny:
+            - pkg: "{{ cookiecutter.import_path }}/internal/model"
+              desc: "config must not import domain packages"
+            - pkg: "{{ cookiecutter.import_path }}/internal/service"
+              desc: "config must not import services"
+            - pkg: "{{ cookiecutter.import_path }}/internal/handler"
+              desc: "config must not import handlers"
+        service-boundaries:
+          files:
+            - "**/internal/service/**"
+          deny:
+            - pkg: "{{ cookiecutter.import_path }}/internal/handler"
+              desc: "services must not import handlers"
+            - pkg: "{{ cookiecutter.import_path }}/internal/worker"
+              desc: "services must not import workers"
+            - pkg: "{{ cookiecutter.import_path }}/internal/app"
+              desc: "services must not import the app composition root"
+        handler-boundaries:
+          files:
+            - "**/internal/handler/**"
+          deny:
+            - pkg: "{{ cookiecutter.import_path }}/internal/worker"
+              desc: "handlers must not import workers"
+            - pkg: "{{ cookiecutter.import_path }}/internal/app"
+              desc: "handlers must not import the app composition root"
+        middleware-boundaries:
+          files:
+            - "**/internal/middleware/**"
+          deny:
+            - pkg: "{{ cookiecutter.import_path }}/internal/model"
+              desc: "middleware must not import models"
+            - pkg: "{{ cookiecutter.import_path }}/internal/service"
+              desc: "middleware must not import services"
+            - pkg: "{{ cookiecutter.import_path }}/internal/handler"
+              desc: "middleware must not import handlers"
 
 formatters:
+  enable:
+    - gofmt
+    - goimports
   settings:
     gofmt:
       simplify: true
     goimports:
       local-prefixes:
         - {{ cookiecutter.import_path }}
-  enable:
-    - gofmt
-    - goimports
 
 issues:
   max-issues-per-linter: 0

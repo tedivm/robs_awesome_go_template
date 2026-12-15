@@ -1,0 +1,35 @@
+# Web + ORM + Frontend + Docker + OpenSpec
+
+default_context:
+  project_name: "Web ORM Frontend Docker Project"
+  project_description: "Full stack with frontend."
+  author_name: "Test Author"
+  author_email: "test@example.com"
+  github_org: "testorg"
+  go_version: "1.27"
+  license: "MIT"
+  include_web: "y"
+  include_orm: "y"
+  include_cli: "n"
+  include_workers: "n"
+  include_docker: "y"
+  include_ai: "y"
+  include_frontend: "y"
+  include_openspec: "y"
+
+required_files:
+  - "go.mod"
+  - "Dockerfile"
+  - "cmd/web_orm_frontend_docker_project/web.go"
+  - "cmd/web_orm_frontend_docker_project/dist/.keep"
+  - "frontend/package.json"
+  - "docs/dev/frontend.md"
+  - "docs/dev/architecture.md"
+  - "openspec/config.yaml"
+  - "openspec/README.md"
+  - "migrations/pg/00001_baseline.sql"
+  - "migrations/embed.go"
+
+excluded_files:
+  - "internal/renderer"
+  - "test/template"

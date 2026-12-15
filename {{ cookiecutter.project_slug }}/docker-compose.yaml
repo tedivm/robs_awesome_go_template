@@ -1,44 +1,47 @@
 services:
+{% if cookiecutter.include_web == "y" or cookiecutter.include_workers == "y" %}
   app:
-    # target: builder — uses Go compiler image (~800MB) for dev with hot reload.
-    # For production, remove "target: builder" to use the distroless runtime (~50MB).
     build:
       context: .
-      target: builder
+      target: dev
 {% if cookiecutter.include_web == "y" %}
     ports:
       - "8080:8080"
 {% endif %}
     environment:
-      - APP_SERVER_ENVIRONMENT=development
-      - APP_LOG_LEVEL=debug
+      - APP_SERVER__ENVIRONMENT=development
+      - APP_LOG__LEVEL=debug
 {% if cookiecutter.include_orm == "y" %}
-      - APP_DATABASE_DRIVER=postgres
-      - APP_DATABASE_DSN=host=db user=postgres password=${DEV_DB_PASSWORD:-postgres} dbname=app port=5432 sslmode=disable
+      - APP_DATABASE__DRIVER=postgres
+      - APP_DATABASE__DSN=postgres://postgres:${DEV_DB_PASSWORD:-postgres}@db:5432/app?sslmode=disable
 {% endif %}
+{% if cookiecutter.include_workers == "y" %}
+      - APP_REDIS__ADDR=redis:6379
+{% endif %}
+{% if cookiecutter.include_web == "y" %}
+      - APP_AUTH__AUTH_METHOD=none
       - STATIC_PATH=/src/static
+{% endif %}
     volumes:
       - .:/src
-    working_dir: /src
-{% if cookiecutter.include_orm == "y" and cookiecutter.include_cli == "y" %}
-    command: sh -c "until pg_isready -h db -p 5432 -U postgres; do sleep 1; done && go run ./cmd/cli migrate up && go run ./cmd/{{ cookiecutter.project_slug }}"
-    depends_on:
-      db:
-        condition: service_healthy
-{% elif cookiecutter.include_orm == "y" %}
-    command: sh -c "until pg_isready -h db -p 5432 -U postgres; do sleep 1; done && go run ./cmd/{{ cookiecutter.project_slug }}"
-    depends_on:
-      db:
-        condition: service_healthy
-{% elif cookiecutter.include_web == "y" %}
-    command: go run ./cmd/{{ cookiecutter.project_slug }}
-{% elif cookiecutter.include_cli == "y" and cookiecutter.include_orm == "y" %}
-    command: go run ./cmd/cli
+{% if cookiecutter.include_frontend == "y" and cookiecutter.include_web == "y" %}
+      - frontend_node_modules:/src/frontend/node_modules
+      - frontend_svelte_kit:/src/frontend/.svelte-kit
 {% endif %}
-
+    working_dir: /src
+{% if cookiecutter.include_orm == "y" or cookiecutter.include_workers == "y" %}
+    depends_on:
 {% if cookiecutter.include_orm == "y" %}
+      db:
+        condition: service_healthy
+{% endif %}{% if cookiecutter.include_workers == "y" %}
+      redis:
+        condition: service_started
+{% endif %}
+{% endif %}
+{% endif %}{% if cookiecutter.include_orm == "y" %}
   db:
-    image: postgres:17
+    image: postgres:17.12
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${DEV_DB_PASSWORD:-postgres}
@@ -55,11 +58,16 @@ services:
 
 {% endif %}{% if cookiecutter.include_workers == "y" %}
   redis:
-    image: redis:7-alpine
+    image: redis:7.4-alpine
     ports:
       - "6379:6379"
 
-{% endif %}volumes:
+{% endif %}
+{% if cookiecutter.include_orm == "y" or (cookiecutter.include_web == "y" and cookiecutter.include_frontend == "y") %}
+volumes:
 {% if cookiecutter.include_orm == "y" %}
   pgdata:
-{% endif %}
+{% endif %}{% if cookiecutter.include_web == "y" and cookiecutter.include_frontend == "y" %}
+  frontend_node_modules:
+  frontend_svelte_kit:
+{% endif %}{% endif %}

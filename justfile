@@ -5,25 +5,25 @@ test:
 	@echo "Running template tests..."
 	go run tests/test_template.go
 
-test-verbose:
+test-verbose config:
 	@echo "Running template tests (verbose)..."
-	go run tests/test_template.go $(CONFIG)
+	go run tests/test_template.go {{config}}
 
-test-%:
-	@echo "Running template test: $*"
-	go run tests/test_template.go $*
+test-config config:
+	@echo "Running template test: {{config}}"
+	go run tests/test_template.go {{config}}
 
 lint:
 	@echo "Linting template files..."
-	ruff check hooks/ tests/
+	uv tool run ruff check hooks/ tests/
 
 fmt:
 	@echo "Formatting template files..."
 	gofmt -w -s tests/
-	ruff format hooks/ tests/
+	uv tool run ruff format hooks/ tests/
 
 validate:
 	@echo "Validating cookiecutter.json..."
-	python3 -c "import json; json.load(open('cookiecutter.json'))" && echo "✓ cookiecutter.json is valid JSON"
+	uv run python -c "import json; json.load(open('cookiecutter.json'))" && echo "✓ cookiecutter.json is valid JSON"
 
 all: validate lint test

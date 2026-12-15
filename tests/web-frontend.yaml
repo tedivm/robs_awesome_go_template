@@ -1,0 +1,41 @@
+# Web + embedded SvelteKit frontend (no ORM)
+
+default_context:
+  project_name: "Web Frontend Project"
+  project_description: "Web with embedded frontend."
+  author_name: "Test Author"
+  author_email: "test@example.com"
+  github_org: "testorg"
+  go_version: "1.27"
+  license: "MIT"
+  include_web: "y"
+  include_orm: "n"
+  include_cli: "n"
+  include_workers: "n"
+  include_docker: "n"
+  include_ai: "y"
+  include_frontend: "y"
+  include_openspec: "n"
+
+required_files:
+  - "go.mod"
+  - "cmd/web_frontend_project/web.go"
+  - "cmd/web_frontend_project/dist/.keep"
+  - "frontend/package.json"
+  - "frontend/package-lock.json"
+  - "frontend/vite.config.js"
+  - "frontend/playwright.config.js"
+  - "frontend/src/routes/+page.svelte"
+  - "frontend/tests/e2e/smoke.spec.ts"
+  - "scripts/dev-local.sh"
+  - "scripts/test-e2e.sh"
+  - "docs/dev/frontend.md"
+  - ".agents/skills/frontend-best-practices/SKILL.md"
+
+excluded_files:
+  - "internal/renderer"
+  - "static/templates/layout.html"
+  - "test/template"
+  - "internal/model"
+  - "internal/service"
+  - "migrations"

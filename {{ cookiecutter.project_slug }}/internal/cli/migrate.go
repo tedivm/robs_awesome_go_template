@@ -1,66 +1,39 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
-	"os"
+	"time"
 
 	"{{ cookiecutter.import_path }}/internal/config"
-	"{{ cookiecutter.import_path }}/internal/service"
+	"{{ cookiecutter.import_path }}/internal/db"
+	"{{ cookiecutter.import_path }}/migrations"
 
-	"github.com/pressly/goose/v3"
 	"github.com/spf13/cobra"
 )
 
-// migrationDir returns the dialect-specific migration directory.
-func migrationDir(driver string) string {
-	switch driver {
-	case "postgres":
-		return "migrations/pg"
-	case "sqlite":
-		return "migrations/sqlite"
-	default:
-		return "migrations"
-	}
-}
-
-// gooseDialect maps our driver names to goose dialect constants.
-func gooseDialect(driver string) goose.Dialect {
-	switch driver {
-	case "postgres":
-		return goose.DialectPostgres
-	case "sqlite":
-		return goose.DialectSQLite3
-	default:
-		return goose.Dialect(driver)
-	}
-}
-
-// openProvider loads config and creates a goose migration provider.
-// Returns the provider, a cleanup function, and the config.
-func openProvider(logger *slog.Logger) (*goose.Provider, *config.Config, func(), error) {
+func openDB(logger *slog.Logger) (*db.DB, *config.Config, error) {
 	cfg, err := config.Load()
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("load config: %w", err)
+		return nil, nil, fmt.Errorf("load config: %w", err)
 	}
-
-	conn, err := service.NewDBConn(cfg.Database)
+	if err = cfg.Validate(); err != nil {
+		return nil, nil, fmt.Errorf("validate config: %w", err)
+	}
+	database, err := db.Open(cfg.Database)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("open database: %w", err)
+		return nil, nil, err
 	}
+	return database, cfg, nil
+}
 
-	dir := migrationDir(cfg.Database.Driver)
-	provider, err := goose.NewProvider(gooseDialect(cfg.Database.Driver), conn, os.DirFS(dir))
-	if err != nil {
-		conn.Close()
-		return nil, nil, nil, fmt.Errorf("create provider: %w", err)
+func migrationTimeout(cfg *config.Config) time.Duration {
+	timeout := time.Duration(cfg.Database.MigrationTimeout) * time.Second
+	if timeout <= 0 {
+		timeout = 300 * time.Second
 	}
-
-	cleanup := func() {
-		provider.Close()
-		conn.Close()
-	}
-	return provider, cfg, cleanup, nil
+	return timeout
 }
 
 func newMigrateCommand(logger *slog.Logger) *cobra.Command {
@@ -73,18 +46,33 @@ func newMigrateCommand(logger *slog.Logger) *cobra.Command {
 		Use:   "up",
 		Short: "Apply all pending migrations",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			provider, cfg, cleanup, err := openProvider(logger)
+			database, cfg, err := openDB(logger)
 			if err != nil {
 				return err
 			}
-			defer cleanup()
-
-			if _, err := provider.Up(cmd.Context()); err != nil {
-				return fmt.Errorf("migrate up: %w", err)
+			defer func() { _ = database.Close() }()
+			fsys, err := migrations.For(cfg.Database.Driver)
+			if err != nil {
+				return err
 			}
+			return database.Migrate(cmd.Context(), cfg.Database.Driver, fsys, logger, migrationTimeout(cfg))
+		},
+	})
 
-			logger.Info("migrations applied", slog.String("dir", migrationDir(cfg.Database.Driver)))
-			return nil
+	cmd.AddCommand(&cobra.Command{
+		Use:   "down",
+		Short: "Roll back the most recent migration",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			database, cfg, err := openDB(logger)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = database.Close() }()
+			fsys, err := migrations.For(cfg.Database.Driver)
+			if err != nil {
+				return err
+			}
+			return database.MigrateDown(cmd.Context(), cfg.Database.Driver, fsys, logger, migrationTimeout(cfg))
 		},
 	})
 
@@ -92,27 +80,17 @@ func newMigrateCommand(logger *slog.Logger) *cobra.Command {
 		Use:   "status",
 		Short: "Show migration status",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			provider, _, cleanup, err := openProvider(logger)
+			database, cfg, err := openDB(logger)
 			if err != nil {
 				return err
 			}
-			defer cleanup()
-
-			results, err := provider.Status(cmd.Context())
+			defer func() { _ = database.Close() }()
+			fsys, err := migrations.For(cfg.Database.Driver)
 			if err != nil {
-				return fmt.Errorf("migration status: %w", err)
+				return err
 			}
-
-			for _, result := range results {
-				logger.Info("migration",
-					slog.Int64("version", result.Source.Version),
-					slog.String("path", result.Source.Path),
-					slog.String("state", string(result.State)),
-				)
-			}
-			return nil
+			return database.MigrationStatus(context.Background(), cfg.Database.Driver, fsys, logger)
 		},
 	})
-
 	return cmd
 }

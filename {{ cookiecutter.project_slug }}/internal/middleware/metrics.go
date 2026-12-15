@@ -1,6 +1,9 @@
 package middleware
 
 import (
+	"bufio"
+	"fmt"
+	"net"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -47,7 +50,6 @@ func MetricsMiddleware() func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
 
-			// Wrap the response writer to capture the status code
 			ww := &statusCaptureWriter{ResponseWriter: w, status: http.StatusOK}
 			next.ServeHTTP(ww, r)
 
@@ -71,14 +73,34 @@ func (w *statusCaptureWriter) WriteHeader(status int) {
 	w.ResponseWriter.WriteHeader(status)
 }
 
+// Hijack lets WebSocket upgrades reach the underlying connection. Without it
+// gorilla/websocket fails with "response does not implement http.Hijacker".
+func (w *statusCaptureWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	hijacker, ok := w.ResponseWriter.(http.Hijacker)
+	if !ok {
+		return nil, nil, fmt.Errorf("underlying ResponseWriter does not implement http.Hijacker")
+	}
+	return hijacker.Hijack()
+}
+
+// Flush forwards to the underlying writer for streaming responses.
+func (w *statusCaptureWriter) Flush() {
+	if flusher, ok := w.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
+	}
+}
+
+// Unwrap exposes the wrapped writer to http.ResponseController.
+func (w *statusCaptureWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
 // cleanPath removes query string, normalizes the path, and parameterizes
 // UUIDs and numeric IDs to prevent unbounded Prometheus cardinality.
 func cleanPath(p string) string {
-	// Remove query string
 	if i := strings.Index(p, "?"); i != -1 {
 		p = p[:i]
 	}
-	// Parameterize UUIDs and numeric IDs in path segments
 	parts := strings.Split(p, "/")
 	for i, part := range parts {
 		if part == "" {
@@ -89,7 +111,6 @@ func cleanPath(p string) string {
 		}
 	}
 	p = strings.Join(parts, "/")
-	// Remove trailing slash (except root)
 	if p != "/" && strings.HasSuffix(p, "/") {
 		p = strings.TrimSuffix(p, "/")
 	}

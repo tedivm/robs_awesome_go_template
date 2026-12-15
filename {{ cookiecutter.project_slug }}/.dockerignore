@@ -1,14 +1,35 @@
 bin/
+dist/
 *.exe
 *.test
 *.out
+*.db
+*.db-shm
+*.db-wal
+*.spdx.json
 vendor/
 .git
 .gitignore
 .env
+.env.local
 .DS_Store
 *.md
 docs/
 test/
-scripts/
 .github/
+tmp/
+air.log
+coverage.html
+.agents/
+{% if cookiecutter.include_openspec == "y" %}openspec/
+{% endif %}{% if cookiecutter.include_frontend == "y" and cookiecutter.include_web == "y" %}
+frontend/node_modules
+frontend/.svelte-kit
+frontend/build
+frontend/test-results
+frontend/playwright-report
+frontend/blob-report
+frontend/tests
+frontend/playwright.config.js
+frontend/README.md
+{% endif %}
