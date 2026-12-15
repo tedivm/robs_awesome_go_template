@@ -6,7 +6,7 @@ default_context:
   author_name: "Test Author"
   author_email: "test@example.com"
   github_org: "testorg"
-  go_version: "1.23"
+  go_version: "1.27"
   license: "MIT"
   include_web: "y"
   include_orm: "y"
@@ -30,7 +30,7 @@ required_files:
   - "internal/service/item.go"
   - "internal/worker/pool.go"
   - "internal/version/version.go"
-  - "migrations/pg/001_init.sql"
+  - "migrations/pg/00001_baseline.sql"
   - "AGENTS.md"
 
 excluded_files: []

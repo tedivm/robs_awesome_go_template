@@ -1,67 +1,123 @@
-# Rob's Awesome Go Template
-# Run 'just' to see available tasks
+# {{ cookiecutter.project_name }} — development tasks
+# Run 'just' to list available recipes.
 
-set dotenv := true
+set dotenv-load := true
+
+# Tool versions (keep in sync with CI and pre-commit)
+GOLANGCI_VERSION := "v2.15.0"
+GOOSE_VERSION := "v3.30.2"
+GOTESTSUM_VERSION := "v1.13.0"
+GOVULNCHECK_VERSION := "v1.11.0"
+AIR_VERSION := "v1.67.5"
 
 # Build-time version info (override via environment)
-VERSION := env.get("VERSION", "0.0.0-dev")
-COMMIT := env.get("COMMIT", "unknown")
-DATE := env.get("DATE", "unknown")
+VERSION := env("VERSION", "0.0.0-dev")
+COMMIT := env("COMMIT", "unknown")
+DATE := env("DATE", "unknown")
 
 # ---- Setup ----
 
 install:
-	'@echo "Installing dependencies..."'
+	@echo "Installing dependencies..."
 	go mod download
-	'@echo "Installing tools..."'
-	go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest
-{% if cookiecutter.include_orm == "y" %}
-	go install github.com/pressly/goose/v3/cmd/goose@latest
-{% endif %}
-	go install gotest.tools/gotestsum@latest
-	'@echo "Setup complete."'
+	@echo "Installing tools..."
+	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@{% raw %}{{GOLANGCI_VERSION}}{% endraw %}
+	go install golang.org/x/vuln/cmd/govulncheck@{% raw %}{{GOVULNCHECK_VERSION}}{% endraw %}
+	go install gotest.tools/gotestsum@{% raw %}{{GOTESTSUM_VERSION}}{% endraw %}
+{%- if cookiecutter.include_orm == "y" %}
+	go install github.com/pressly/goose/v3/cmd/goose@{% raw %}{{GOOSE_VERSION}}{% endraw %}
+{%- endif %}{% if cookiecutter.include_web == "y" %}
+	go install github.com/air-verse/air@{% raw %}{{AIR_VERSION}}{% endraw %}
+{%- endif %}{% if cookiecutter.include_frontend == "y" and cookiecutter.include_web == "y" %}
+	@echo "Installing frontend dependencies..."
+	cd frontend && npm ci{% endif %}
+	@echo "Setup complete."
 
-{% if cookiecutter.include_web == "y" or cookiecutter.include_cli == "y" and cookiecutter.include_orm == "y" %}
+{% if cookiecutter.include_web == "y" or (cookiecutter.include_cli == "y" and cookiecutter.include_orm == "y") %}
 # ---- Build ----
 
 {% if cookiecutter.include_web == "y" %}
-build:
-	go build -ldflags="-s -w -X {{ cookiecutter.import_path }}/internal/version.Version=$(VERSION) -X {{ cookiecutter.import_path }}/internal/version.Commit=$(COMMIT) -X {{ cookiecutter.import_path }}/internal/version.Date=$(DATE)" -o bin/{{ cookiecutter.project_slug }} ./cmd/{{ cookiecutter.project_slug }}
-{% endif %}
+build:{% if cookiecutter.include_frontend == "y" and cookiecutter.include_web == "y" %} frontend-build{% endif %}
+	go build -ldflags="-s -w -X {{ cookiecutter.import_path }}/internal/version.Version={% raw %}{{VERSION}}{% endraw %} -X {{ cookiecutter.import_path }}/internal/version.Commit={% raw %}{{COMMIT}}{% endraw %} -X {{ cookiecutter.import_path }}/internal/version.Date={% raw %}{{DATE}}{% endraw %}" -o bin/{{ cookiecutter.project_slug }} ./cmd/{{ cookiecutter.project_slug }}
+{% endif %}{% if cookiecutter.include_cli == "y" and cookiecutter.include_orm == "y" %}
 
-{% if cookiecutter.include_cli == "y" and cookiecutter.include_orm == "y" %}
 build-cli:
-	go build -ldflags="-s -w -X {{ cookiecutter.import_path }}/internal/version.Version=$(VERSION) -X {{ cookiecutter.import_path }}/internal/version.Commit=$(COMMIT) -X {{ cookiecutter.import_path }}/internal/version.Date=$(DATE)" -o bin/cli ./cmd/cli
-{% endif %}
-{% endif %}
+	go build -ldflags="-s -w -X {{ cookiecutter.import_path }}/internal/version.Version={% raw %}{{VERSION}}{% endraw %} -X {{ cookiecutter.import_path }}/internal/version.Commit={% raw %}{{COMMIT}}{% endraw %} -X {{ cookiecutter.import_path }}/internal/version.Date={% raw %}{{DATE}}{% endraw %}" -o bin/cli ./cmd/cli
+{% endif %}{% endif %}
 
-{% if cookiecutter.include_web == "y" or cookiecutter.include_cli == "y" and cookiecutter.include_orm == "y" or cookiecutter.include_workers == "y" %}
+{% if cookiecutter.include_web == "y" or cookiecutter.include_workers == "y" or cookiecutter.include_cli == "y" and cookiecutter.include_orm == "y" %}
 # ---- Run ----
 
 {% if cookiecutter.include_web == "y" %}
+{% if cookiecutter.include_frontend == "y" and cookiecutter.include_web == "y" %}
 dev:
-	'@echo "Starting hot reload with air..."'
-	go run github.com/cosmtrek/air@latest
-
+	./scripts/dev-local.sh
+{% else %}
+dev:
+	air -c air.toml
+{% endif %}
 run:
 	go run ./cmd/{{ cookiecutter.project_slug }}
-{% endif %}
+{% endif %}{% if cookiecutter.include_cli == "y" and cookiecutter.include_orm == "y" %}
 
-{% if cookiecutter.include_cli == "y" and cookiecutter.include_orm == "y" %}
 run-cli:
 	go run ./cmd/cli
-{% endif %}
+{% endif %}{% if cookiecutter.include_workers == "y" %}
 
-{% if cookiecutter.include_workers == "y" %}
 run-workers:
 	go run ./cmd/worker
-{% endif %}
+{% endif %}{% endif %}
+
+{% if cookiecutter.include_web == "y" and cookiecutter.include_frontend == "y" %}
+# ---- Frontend ----
+
+frontend-install:
+	cd frontend && npm ci
+
+frontend-dev:
+	cd frontend && npm run dev
+
+frontend-build:
+	cd frontend && npm ci && npm run build
+	mkdir -p cmd/{{ cookiecutter.project_slug }}/dist
+	find cmd/{{ cookiecutter.project_slug }}/dist -mindepth 1 ! -name .keep -delete
+	cp -R frontend/build/. cmd/{{ cookiecutter.project_slug }}/dist/
+
+frontend-clean:
+	find cmd/{{ cookiecutter.project_slug }}/dist -mindepth 1 ! -name .keep -delete
+	rm -rf frontend/build frontend/.svelte-kit frontend/node_modules
+
+{% endif %}{% if cookiecutter.include_web == "y" %}
+# ---- OpenAPI ----
+
+openapi:
+	go run ./cmd/openapi
+{% if cookiecutter.include_frontend == "y" %}
+	cp docs/openapi.json frontend/src/lib/api/schema.json
+	cd frontend && npm run generate:api
 {% endif %}
 
+openapi-check:
+	./scripts/check-openapi-drift.sh
+
+update-snapshots:
+	UPDATE_SNAP=1 go test -count=1 ./test/handler/...
+
+{% endif %}
 # ---- Test ----
 
 test:
+	go test -race ./...
+
+# CI-equivalent run: forces every test to execute instead of using the cache.
+test-ci:
 	go test -race -count=1 ./...
+
+test-go *args:
+	go test -race -count=1 {% raw %}{{args}}{% endraw %}
+
+test-watch:
+	gotestsum --watch -- -race ./...
 
 test-verbose:
 	go test -v -race -count=1 ./...
@@ -69,18 +125,26 @@ test-verbose:
 test-coverage:
 	go test -race -count=1 -coverprofile=coverage.out ./...
 	go tool cover -func=coverage.out
+{% if cookiecutter.include_orm == "y" and cookiecutter.include_docker == "y" and (cookiecutter.include_web == "y" or cookiecutter.include_workers == "y" or cookiecutter.include_cli == "y") %}
 
-{% if cookiecutter.include_orm == "y" and cookiecutter.include_docker == "y" %}
-# Test against PostgreSQL (requires docker compose)
 test-postgres:
-	'@echo "Starting PostgreSQL..."'
-	docker compose up -d db
-	@sleep 3
-	'@echo "Running tests against PostgreSQL..."'
-	APP_DATABASE_DRIVER=postgres \
-	APP_DATABASE_DSN="host=localhost user=postgres password=postgres dbname=app port=5432 sslmode=disable" \
-	go test -race -count=1 ./test/service/...{% if cookiecutter.include_web == "y" %} ./test/handler/...{% endif %}
-	docker compose down
+	./scripts/test-postgres.sh
+
+pg-test-clean:
+	./scripts/pg-test-clean.sh
+{% endif %}{% if cookiecutter.include_web == "y" and cookiecutter.include_frontend == "y" %}
+
+test-component:
+	cd frontend && npx vitest run
+
+test-component-watch:
+	cd frontend && npx vitest
+
+lint-testids:
+	cd frontend && node scripts/check-testids.mjs
+
+test-e2e:
+	./scripts/test-e2e.sh
 {% endif %}
 
 # ---- Lint ----
@@ -89,7 +153,7 @@ lint:
 	golangci-lint run ./...
 
 lint-check:
-	golangci-lint run --new-only --max-issues-per-linter=0 --max-same-issues=0 ./...
+	golangci-lint run --new --max-issues-per-linter=0 --max-same-issues=0 ./...
 
 # ---- Format ----
 
@@ -97,7 +161,7 @@ fmt:
 	gofmt -w -s .
 
 fmt-check:
-	test -z $(gofmt -l -s .)
+	test -z "$$(gofmt -l -s .)"
 
 vet:
 	go vet ./...
@@ -105,46 +169,56 @@ vet:
 {% if cookiecutter.include_orm == "y" %}
 # ---- Migrations ----
 
-{% if cookiecutter.include_cli == "y" %}
 migrate-plan:
-	go run ./cmd/cli migrate status
+	go run ./cmd/migrate --status
 
 migrate-apply:
-	go run ./cmd/cli migrate up
+	go run ./cmd/migrate
+
+migrate-down:
+	go run ./cmd/migrate --down
 
 migrate-create name:
-	goose -dir migrations/pg create {% raw %}{{name}}{% endraw %} sql
-	goose -dir migrations/sqlite create {% raw %}{{name}}{% endraw %} sql
-{% else %}
-migrate-plan:
-	goose -dir migrations status
+	./scripts/new-migration.sh {% raw %}{{name}}{% endraw %}
 
-migrate-apply:
-	goose -dir migrations up
+migrate-validate:
+	atlas migrate validate --env sqlite
+	atlas migrate validate --env postgres
 
-migrate-create name:
-	goose -dir migrations create {% raw %}{{name}}{% endraw %} sql
+schema-freeze:
+	./scripts/generate-schema.sh
+
+schema-check:
+	./scripts/check-schema-drift.sh sqlite
+	@if [ -n "${SCHEMA_DB_URL:-}" ]; then \
+		./scripts/check-schema-drift.sh postgres; \
+	else \
+		echo "SCHEMA_DB_URL not set; skipping PostgreSQL parity"; \
+	fi
+
+schema-diff:
+	./scripts/check-schema-drift.sh sqlite
 {% endif %}
-{% endif %}
 
-{% if cookiecutter.include_docker == "y" %}
+{% if cookiecutter.include_docker == "y" and (cookiecutter.include_web == "y" or cookiecutter.include_workers == "y" or cookiecutter.include_cli == "y" and cookiecutter.include_orm == "y") %}
 # ---- Docker ----
-docker-build:{% if cookiecutter.include_web == "y" %}
-	docker build --target web-build -t {{ cookiecutter.project_slug }}:web .{% endif %}{% if cookiecutter.include_cli == "y" and cookiecutter.include_orm == "y" %}
-	docker build --target cli-build -t {{ cookiecutter.project_slug }}:cli .{% endif %}{% if cookiecutter.include_workers == "y" %}
-	docker build --target worker-build -t {{ cookiecutter.project_slug }}:worker .{% endif %}
 
-{% if cookiecutter.include_web == "y" %}docker-build-web:
-	docker build --target web-build -t {{ cookiecutter.project_slug }}:web .
+docker-build:{% if cookiecutter.include_web == "y" %}
+	docker build --target web --build-arg VERSION={% raw %}{{VERSION}}{% endraw %} --build-arg COMMIT={% raw %}{{COMMIT}}{% endraw %} --build-arg DATE={% raw %}{{DATE}}{% endraw %} -t {{ cookiecutter.project_slug }}:web .{% endif %}{% if cookiecutter.include_cli == "y" and cookiecutter.include_orm == "y" %}
+	docker build --target cli --build-arg VERSION={% raw %}{{VERSION}}{% endraw %} --build-arg COMMIT={% raw %}{{COMMIT}}{% endraw %} --build-arg DATE={% raw %}{{DATE}}{% endraw %} -t {{ cookiecutter.project_slug }}:cli .{% endif %}{% if cookiecutter.include_workers == "y" %}
+	docker build --target worker --build-arg VERSION={% raw %}{{VERSION}}{% endraw %} --build-arg COMMIT={% raw %}{{COMMIT}}{% endraw %} --build-arg DATE={% raw %}{{DATE}}{% endraw %} -t {{ cookiecutter.project_slug }}:worker .{% endif %}
+{% if cookiecutter.include_web == "y" %}
+docker-build-web:
+	docker build --target web --build-arg VERSION={% raw %}{{VERSION}}{% endraw %} --build-arg COMMIT={% raw %}{{COMMIT}}{% endraw %} --build-arg DATE={% raw %}{{DATE}}{% endraw %} -t {{ cookiecutter.project_slug }}:web .
 {% endif %}{% if cookiecutter.include_cli == "y" and cookiecutter.include_orm == "y" %}
 docker-build-cli:
-	docker build --target cli-build -t {{ cookiecutter.project_slug }}:cli .
+	docker build --target cli --build-arg VERSION={% raw %}{{VERSION}}{% endraw %} --build-arg COMMIT={% raw %}{{COMMIT}}{% endraw %} --build-arg DATE={% raw %}{{DATE}}{% endraw %} -t {{ cookiecutter.project_slug }}:cli .
 {% endif %}{% if cookiecutter.include_workers == "y" %}
 docker-build-worker:
-	docker build --target worker-build -t {{ cookiecutter.project_slug }}:worker .
+	docker build --target worker --build-arg VERSION={% raw %}{{VERSION}}{% endraw %} --build-arg COMMIT={% raw %}{{COMMIT}}{% endraw %} --build-arg DATE={% raw %}{{DATE}}{% endraw %} -t {{ cookiecutter.project_slug }}:worker .
 {% endif %}
 docker-up:
-	docker compose up -d
+	docker compose up -d --build
 
 docker-down:
 	docker compose down
@@ -152,7 +226,9 @@ docker-down:
 
 docker-up-prod:
 	docker compose -f docker-compose.prod.yaml up -d --build
-{% endif %}{% endif %}
+{% endif %}
+
+{% endif %}
 # ---- Security ----
 
 vuln-check:

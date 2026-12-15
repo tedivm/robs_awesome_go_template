@@ -1,0 +1,29 @@
+# Frontend requested without web — post-gen removes frontend files
+
+default_context:
+  project_name: "Frontend Without Web"
+  project_description: "Frontend dependency cleanup."
+  author_name: "Test Author"
+  author_email: "test@example.com"
+  github_org: "testorg"
+  go_version: "1.27"
+  license: "MIT"
+  include_web: "n"
+  include_orm: "y"
+  include_cli: "n"
+  include_workers: "n"
+  include_docker: "n"
+  include_ai: "y"
+  include_frontend: "y"
+  include_openspec: "n"
+
+required_files:
+  - "go.mod"
+  - "cmd/migrate/main.go"
+  - "internal/model/base.go"
+
+excluded_files:
+  - "frontend"
+  - "scripts/dev-local.sh"
+  - "docs/dev/frontend.md"
+  - ".agents/skills/frontend-best-practices"

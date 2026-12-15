@@ -15,6 +15,8 @@ Cookiecutter uses Jinja2 (`{{ }}` and `{% %}`). Multiple tools in this template 
 | **Go Releaser** | `{{ .Tag }}`, `{{ .Version }}`, `{{ .ProjectName }}` | `.goreleaser.yaml` | Wrap Go Releaser vars in `{% raw %}`; pass cookiecutter values via `env:` block |
 | **Cobra CLI** | `{{ .Version }}`, `{{ .Platform }}` | `internal/cli/root.go` (`SetVersionTemplate`) | Wrap in `{% raw %}` |
 | **Go html/template** | `{{ .Title }}`, `{{ template "content" . }}` | `static/templates/layout.html` | Wrap in `{% raw %}` |
+| **Atlas scripts** | `{{ sql . "" }}` | `scripts/*.sh` | Wrap in `{% raw %}` |
+| **Svelte/JSON/Actions** | `${{ ... }}` | `.github/workflows/*.yaml`, frontend files | Check Jinja conflicts and wrap expressions |
 | **GitHub Actions** | `${{ github.repository }}`, `${{ secrets.X }}` | `.github/workflows/*.yaml` | Wrap in `{% raw %}` (the `$` doesn't prevent Jinja2 parsing) |
 
 ### Rule
@@ -62,17 +64,9 @@ This creates untracked files with mangled names until cookiecutter processes the
 
 **Exception:** Files in the template root (outside `{{ cookiecutter.project_slug }}/`) may use conditional suffixes since they're not part of the generated project. This includes `.github/workflows/` files at the template level.
 
-### Workflow Files Using Conditional Suffixes (Template Root Only)
+### Workflow Files
 
-These files live in the template's own `.github/workflows/` and use conditional suffixes because they're not generated into the project:
-
-| File | Condition |
-|------|-----------|
-| `.github/workflows/docker.yaml{% if ... %}` | `include_docker` |
-| `.github/workflows/integration.yaml{% if ... %}` | `include_orm` |
-| `.github/workflows/release.yaml{% if ... %}` | `include_cli or include_web` |
-
-**The `post_gen_project.py` hook handles cleanup** for any files that end up in the generated project but shouldn't be there.
+Generated workflows live under `{{ cookiecutter.project_slug }}/.github/workflows/` and are always rendered; the `post_gen_project.py` hook removes inapplicable workflows for feature combinations (integration, contract, docker, release). The template repository's own `.github/workflows/` contains only `test.yaml`. **The `post_gen_project.py` hook handles cleanup** for any files that end up in the generated project but shouldn't be there.
 
 ---
 
@@ -92,8 +86,13 @@ When modifying any template file, verify:
 ## Smoke Test Command
 
 ```bash
+# Canonical validation: generates all feature combinations and checks Go,
+# justfile, YAML, shell scripts, GoReleaser, golangci-lint config, and Compose.
+go run tests/test_template.go
+
+# Single full-feature smoke test:
 cd /tmp && rm -rf go_smoke_test && \
-cookiecutter /path/to/template --no-input \
+uv tool run cookiecutter /path/to/template --no-input \
   project_name="Go Smoke Test" \
   project_description="Smoke test" \
   author_name="Test" \
@@ -106,8 +105,11 @@ cookiecutter /path/to/template --no-input \
   include_cli="y" \
   include_workers="y" \
   include_docker="y" \
-  include_ai="y" && \
+  include_ai="y" \
+  include_frontend="y" \
+  include_openspec="y" && \
 cd /tmp/go_smoke_test && \
+just --summary && \
 go build ./... && \
 go test ./...
 ```

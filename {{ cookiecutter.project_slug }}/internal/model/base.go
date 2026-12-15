@@ -19,16 +19,23 @@ type BaseModel struct {
 	DeletedAt *time.Time `bun:"type:timestamptz,soft_delete" json:"-"`
 }
 
-// BeforeInsert sets a UUID if one is not already set.
-func (b *BaseModel) BeforeInsert(ctx context.Context) error {
-	if b.ID == uuid.Nil {
-		b.ID = uuid.New()
+// BeforeAppendModel populates IDs and timestamps before inserts and updates.
+// It implements bun's per-row BeforeAppendModelHook used by bun v1.3.
+func (b *BaseModel) BeforeAppendModel(ctx context.Context, query bun.Query) error {
+	switch query.(type) {
+	case *bun.InsertQuery:
+		if b.ID == uuid.Nil {
+			b.ID = uuid.New()
+		}
+		now := time.Now()
+		if b.CreatedAt.IsZero() {
+			b.CreatedAt = now
+		}
+		if b.UpdatedAt.IsZero() {
+			b.UpdatedAt = now
+		}
+	case *bun.UpdateQuery:
+		b.UpdatedAt = time.Now()
 	}
-	return nil
-}
-
-// BeforeUpdate updates the timestamp on every update.
-func (b *BaseModel) BeforeUpdate(ctx context.Context) error {
-	b.UpdatedAt = time.Now()
 	return nil
 }

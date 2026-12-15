@@ -3,15 +3,16 @@ repos:
     rev: v2.15.0
     hooks:
       - id: golangci-lint
-        args: ["--new-only"]
+        args: ["--new-from-rev=HEAD"]
 
   - repo: local
     hooks:
       - id: go-fmt
         name: gofmt
-        entry: gofmt
-        args: ["-d", "-l", "-s"]
-        language: golang
+        entry: bash
+        args: ["-c", "test -z \"$(gofmt -l -s .)\" || (gofmt -l -s .; exit 1)"]
+        language: system
+        pass_filenames: false
         types: [go]
         require_serial: true
 
@@ -19,7 +20,7 @@ repos:
         name: go vet
         entry: go
         args: ["vet", "./..."]
-        language: golang
+        language: system
         types: [go]
         pass_filenames: false
 
@@ -27,6 +28,12 @@ repos:
         name: go mod tidy
         entry: go
         args: ["mod", "tidy"]
-        language: golang
+        language: system
         types: [go]
         pass_filenames: false
+
+      - id: shellcheck
+        name: shellcheck
+        entry: shellcheck
+        language: system
+        types: [shell]

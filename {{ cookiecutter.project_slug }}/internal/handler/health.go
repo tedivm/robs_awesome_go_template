@@ -1,38 +1,40 @@
 package handler
 
 import (
-	"net/http"
 {% if cookiecutter.include_orm == "y" %}
+	"context"
+{% endif %}
 	"encoding/json"
 	"log/slog"
+	"net/http"
+{% if cookiecutter.include_orm == "y" %}
+	"time"
 
 	"github.com/uptrace/bun"
-{% else %}
-	"log/slog"
-
-	"github.com/danielgtaylor/huma/v2"
 {% endif %}
 )
 
 // HealthCheck returns an HTTP handler that reports service health.
 {% if cookiecutter.include_orm == "y" %}
-// It checks database connectivity if a database is provided.
+// It checks database connectivity if a database is provided and returns 503
+// when the database is unavailable.
 func HealthCheck(db *bun.DB, logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		health := map[string]string{"status": "ok"}
-
-		// Check database connectivity
+		status := http.StatusOK
 		if db != nil {
-			if err := db.Ping(); err != nil {
+			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+			defer cancel()
+			if err := db.PingContext(ctx); err != nil {
 				health["status"] = "error"
 				health["database"] = "connection failed"
-				// Log the real error for admins — don't leak it to the client.
+				status = http.StatusServiceUnavailable
 				logger.ErrorContext(r.Context(), "health check database ping failed", "error", err)
 			}
 		}
-
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(health)
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(health)
 	}
 }
 {% else %}
@@ -40,11 +42,8 @@ func HealthCheck(db *bun.DB, logger *slog.Logger) http.HandlerFunc {
 func HealthCheck(logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"status":"ok"}`))
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 	}
-}
-
-// Setup is a no-op when ORM is disabled (routes are defined in items.go when ORM is present).
-func Setup(api huma.API, logger *slog.Logger) {
 }
 {% endif %}

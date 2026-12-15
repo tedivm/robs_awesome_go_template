@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+cd "$(dirname "$0")/.."
+
 {% if cookiecutter.include_orm == "y" %}
-# Wait for database
-until pg_isready -h db -p 5432 -U postgres; do
-  sleep 1
-done
+echo "Applying migrations..."
+go run ./cmd/migrate
+{% endif %}
 
-{% endif %}{% if cookiecutter.include_orm == "y" and cookiecutter.include_cli == "y" %}
-# Run migrations via CLI
-go run ./cmd/cli migrate up
-
-{% endif %}# Run the application
 {% if cookiecutter.include_web == "y" %}
-go run ./cmd/{{ cookiecutter.project_slug }}
+echo "Starting development server with air..."
+exec air -c air.toml
+{% elif cookiecutter.include_workers == "y" %}
+echo "Starting worker..."
+exec go run ./cmd/worker
 {% elif cookiecutter.include_cli == "y" and cookiecutter.include_orm == "y" %}
-go run ./cmd/cli
+echo "Running CLI..."
+exec go run ./cmd/cli
 {% endif %}

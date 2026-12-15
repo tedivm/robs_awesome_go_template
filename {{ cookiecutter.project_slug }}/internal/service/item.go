@@ -2,13 +2,13 @@ package service
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"time"
 
+	"{{ cookiecutter.import_path }}/internal/db"
 	"{{ cookiecutter.import_path }}/internal/model"
 
 	"github.com/google/uuid"
+	"github.com/uptrace/bun"
 )
 
 // ItemRead is the output schema for returning an item.
@@ -21,27 +21,32 @@ type ItemRead struct {
 	UpdatedAt   time.Time  `json:"updated_at"`
 }
 
-// toItemRead converts a model.Item to ItemRead.
+// ItemService owns item persistence and validation.
+type ItemService struct {
+	db *bun.DB
+}
+
+// NewItemService creates an ItemService over a bun handle.
+func NewItemService(database *bun.DB) *ItemService {
+	return &ItemService{db: database}
+}
+
 func toItemRead(item model.Item) ItemRead {
-	result := ItemRead{
+	return ItemRead{
 		ID:          item.ID,
 		Name:        item.Name,
 		Description: item.Description,
+		CreatedBy:   item.CreatedBy,
 		CreatedAt:   item.CreatedAt,
 		UpdatedAt:   item.UpdatedAt,
 	}
-	if item.CreatedBy != nil {
-		result.CreatedBy = item.CreatedBy
-	}
-	return result
 }
 
 // GetItem retrieves an item by ID.
-func GetItem(ctx context.Context, id uuid.UUID) (ItemRead, error) {
+func (s *ItemService) GetItem(ctx context.Context, id uuid.UUID) (ItemRead, error) {
 	item := &model.Item{}
-	err := db.NewSelect().Model(item).Where("id = ?", id).Scan(ctx)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+	if err := s.db.NewSelect().Model(item).Where("id = ?", id).Scan(ctx); err != nil {
+		if db.IsNotFound(err) {
 			return ItemRead{}, ErrNotFound
 		}
 		return ItemRead{}, err
@@ -50,13 +55,11 @@ func GetItem(ctx context.Context, id uuid.UUID) (ItemRead, error) {
 }
 
 // ListItems returns a list of items with pagination.
-func ListItems(ctx context.Context, limit, offset int64) ([]ItemRead, error) {
+func (s *ItemService) ListItems(ctx context.Context, limit, offset int64) ([]ItemRead, error) {
 	var items []model.Item
-	err := db.NewSelect().Model(&items).Limit(limit).Offset(offset).OrderExpr("created_at DESC").Scan(ctx)
-	if err != nil {
+	if err := s.db.NewSelect().Model(&items).Limit(limit).Offset(offset).OrderExpr("created_at DESC").Scan(ctx); err != nil {
 		return nil, err
 	}
-
 	result := make([]ItemRead, 0, len(items))
 	for _, item := range items {
 		result = append(result, toItemRead(item))
@@ -65,90 +68,69 @@ func ListItems(ctx context.Context, limit, offset int64) ([]ItemRead, error) {
 }
 
 // ListItemsWithCount returns items and total count for pagination metadata.
-// The count query uses the same base query (with same WHERE filters) as the list query.
-func ListItemsWithCount(ctx context.Context, limit, offset int64) ([]ItemRead, int64, error) {
+func (s *ItemService) ListItemsWithCount(ctx context.Context, limit, offset int64) ([]ItemRead, int64, error) {
 	var items []model.Item
-	q := db.NewSelect().Model(&items)
-
-	// Get total count from the same base query
+	q := s.db.NewSelect().Model(&items)
 	total, err := q.Count(ctx)
 	if err != nil {
 		return nil, 0, err
 	}
-
-	// Apply pagination and ordering to the same query, then scan
-	err = q.Limit(limit).Offset(offset).OrderExpr("created_at DESC").Scan(ctx)
-	if err != nil {
+	if err := q.Limit(limit).Offset(offset).OrderExpr("created_at DESC").Scan(ctx); err != nil {
 		return nil, 0, err
 	}
-
 	result := make([]ItemRead, 0, len(items))
 	for _, item := range items {
 		result = append(result, toItemRead(item))
 	}
-	return result, int64(total), nil
+	return result, total, nil
 }
 
 // CreateItem creates a new item.
-func CreateItem(ctx context.Context, name, description string) (ItemRead, error) {
+func (s *ItemService) CreateItem(ctx context.Context, name, description string) (ItemRead, error) {
 	if name == "" {
 		return ItemRead{}, ErrInvalid
 	}
-
 	item := model.Item{
-		BaseModel: model.BaseModel{
-			ID: uuid.New(),
-		},
+		BaseModel:   model.BaseModel{ID: uuid.New()},
 		Name:        name,
 		Description: description,
 	}
-
-	if _, err := db.NewInsert().Model(&item).Exec(ctx); err != nil {
+	if _, err := s.db.NewInsert().Model(&item).Exec(ctx); err != nil {
 		return ItemRead{}, err
 	}
-
 	return toItemRead(item), nil
 }
 
 // UpdateItem updates an existing item.
-func UpdateItem(ctx context.Context, id uuid.UUID, name, description *string) (ItemRead, error) {
+func (s *ItemService) UpdateItem(ctx context.Context, id uuid.UUID, name, description *string) (ItemRead, error) {
 	item := &model.Item{}
-	err := db.NewSelect().Model(item).Where("id = ?", id).Scan(ctx)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+	if err := s.db.NewSelect().Model(item).Where("id = ?", id).Scan(ctx); err != nil {
+		if db.IsNotFound(err) {
 			return ItemRead{}, ErrNotFound
 		}
 		return ItemRead{}, err
 	}
-
 	if name != nil {
 		item.Name = *name
 	}
 	if description != nil {
 		item.Description = *description
 	}
-
-	if _, err := db.NewUpdate().Model(item).Where("id = ?", item.ID).Exec(ctx); err != nil {
+	if _, err := s.db.NewUpdate().Model(item).Where("id = ?", item.ID).Exec(ctx); err != nil {
 		return ItemRead{}, err
 	}
-
 	return toItemRead(*item), nil
 }
 
-// DeleteItem soft-deletes an item (sets DeletedAt, doesn't remove the row).
-// Bun's soft_delete tag on DeletedAt converts this to an UPDATE automatically.
-func DeleteItem(ctx context.Context, id uuid.UUID) error {
-	// Check if item exists first
+// DeleteItem soft-deletes an item.
+func (s *ItemService) DeleteItem(ctx context.Context, id uuid.UUID) error {
 	item := &model.Item{}
-	err := db.NewSelect().Model(item).Where("id = ?", id).Scan(ctx)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+	if err := s.db.NewSelect().Model(item).Where("id = ?", id).Scan(ctx); err != nil {
+		if db.IsNotFound(err) {
 			return ErrNotFound
 		}
 		return err
 	}
-
-	// Soft delete — bun's soft_delete tag converts this to UPDATE SET deleted_at=now
-	_, err = db.NewDelete().Model(item).Where("id = ?", id).Exec(ctx)
+	_, err := s.db.NewDelete().Model(item).Where("id = ?", id).Exec(ctx)
 	return err
 }

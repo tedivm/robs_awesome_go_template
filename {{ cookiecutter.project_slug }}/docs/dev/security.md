@@ -1,104 +1,67 @@
 # Security
 
-This document covers security considerations for {{ cookiecutter.project_name }}.
+## Authentication
 
-## Input Validation{% if cookiecutter.include_web == "y" %}
+{% if cookiecutter.include_web == "y" %}
+Authentication is implemented in `internal/middleware/auth.go` and `internal/service/auth.go`. It fails closed:
 
-All API input is validated through Huma's request schemas. The framework automatically:
+- `auth_method: api_key` (default) requires both `auth.jwt_secret` and `auth.api_key`; startup validation rejects missing values.
+- `auth_method: none` is permitted only when `server.environment` is `development`. Production validation rejects it and rejects the development placeholder secrets shipped in `configs/config.yaml`.
+- The auth middleware rejects all non-public requests when the JWT secret is empty unless `Disabled` is explicitly set.
+- Public paths are matched exactly or by slash boundary: `/health`, `/metrics`, `/static/`, `/openapi.json`, `/openapi.yaml`, `/docs`, `/schemas/`, and `/api/v1/auth/login`.
+- Authentication errors return RFC 9457 problem documents (`application/problem+json`) and a `WWW-Authenticate: Bearer` header.
 
-- Validates required fields
-- Enforces type constraints
-- Limits string lengths
-- Validates enum values
-
-```go
-type CreateItemInput struct {
-    Name        string  `query:"name" doc:"Item name" maxlength:"255"`
-    Description *string `query:"description" doc:"Item description" maxlength:"10000"`
-}
-```
-
-Never trust client input — always define explicit schemas.{% endif %}
-## Secrets Management{% if cookiecutter.include_web == "y" %}
-
-JWT-based authentication is available in `internal/middleware/auth.go`. Enable it by setting the `APP_AUTH_JWT_SECRET` environment variable.
+### Getting a token
 
 ```bash
-# Enable authentication
-APP_AUTH_JWT_SECRET="your-secret-key-here"
-
-# Disable authentication (default — all endpoints public)
-# APP_AUTH_JWT_SECRET=""
-```{% endif %}
-### Secret Storage{% if cookiecutter.include_docker == "y" %}
-
-In Docker Compose, use environment files or Docker secrets:
-
-```yaml
-secrets:
-  jwt_secret:
-    file: ./secrets/jwt_secret.txt
-
-services:
-  app:
-    secrets:
-      - jwt_secret
-    environment:
-      - APP_AUTH_JWT_SECRET=/run/secrets/jwt_secret
-```{% endif %}
-Never commit secrets to version control. The `.env.example` file shows the shape of secrets without actual values.
-
-### Rotation{% if cookiecutter.include_web == "y" %}
-
-Rotate the JWT secret periodically. Existing tokens become invalid after rotation — plan for this in your deployment strategy.{% endif %}{% if cookiecutter.include_web == "y" %}
-## CORS
-
-Cross-Origin Resource Sharing is configurable via `APP_CORS_ALLOWED_ORIGINS`.
-
-```bash
-# Restrict to specific origins
-APP_CORS_ALLOWED_ORIGINS="https://app.example.com,https://admin.example.com"
-
-# Allow all origins (default — fine for development, restrict in production)
-# APP_CORS_ALLOWED_ORIGINS="*"
-```{% endif %}
-## Dependencies
-
-Keep dependencies updated. Run vulnerability checks regularly:
-
-```bash
-just vuln-check
+curl -s -X POST http://localhost:8080/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"api_key":"dev-api-key-change-me"}'
 ```
 
-This uses [govulncheck](https://go.dev/browse/vuln/) to check against the Go vulnerability database.{% if cookiecutter.include_docker == "y" %}
-## Container Security
+Use the returned token:
 
-The Dockerfile uses a distroless runtime image:
-
-- No shell access in the production container
-- Minimal attack surface
-- Non-root user
-
-The builder stage includes the Go toolchain. The runtime stage only includes the compiled binary.{% endif %}{% if cookiecutter.include_web == "y" %}
-## HTTPS
-
-Terminate TLS at your reverse proxy or load balancer, not in the Go application.
-
-```mermaid
-graph LR
-  A["Client"] -->|"HTTPS"| B["Reverse Proxy<br/>(nginx / cloud LB)"]
-  B -->|"HTTP"| C["Go Application"]
+```bash
+curl -H "Authorization: Bearer <token>" http://localhost:8080/api/v1/items
 ```
 
-The application listens on HTTP. Your reverse proxy handles TLS termination, certificate management, and HTTP/2.{% endif %}
-## Checklist
+{% if cookiecutter.include_frontend == "y" %}
+The embedded SPA is served publicly; auth middleware protects only `/api/` and the health/metrics/docs endpoints remain public. Do not put secrets in client-side code.
+{% endif %}
+## Secrets
 
-- [ ] Secrets stored in environment variables or secret managers, not code
-{% if cookiecutter.include_web == "y" %}- [ ] JWT secret is strong (256+ bits of entropy)
-- [ ] CORS origins restricted to known domains
-- [ ] Input validated through Huma schemas
-{% endif %}- [ ] Dependencies updated and vulnerability-checked
-{% if cookiecutter.include_docker == "y" %}- [ ] Container runs as non-root user
-- [ ] Distroless runtime image used in production
-{% endif %}{% if cookiecutter.include_web == "y" %}- [ ] TLS terminated at reverse proxy
-{% endif %}- [ ] `.env` file is in `.gitignore`
+- Never commit `.env` or real credentials. Use environment variables or your orchestrator's secret injection.
+- The runtime images are distroless and contain no shell; this application reads secrets from environment values, not `_FILE` path variables.
+- Production Compose requires `APP_AUTH__JWT_SECRET`, `APP_AUTH__API_KEY`, and `DB_PASSWORD` at startup via `${VAR:?}` interpolation.
+- Rotate JWT secrets by restarting with the new value; existing tokens are invalidated.
+{% else %}
+This project does not include the web server or authentication middleware. Keep credentials in environment variables and never commit secrets.
+{% endif %}
+
+## Headers and CORS
+
+{% if cookiecutter.include_web == "y" %}
+`internal/app/router.go` sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, and a Content-Security-Policy. The default non-frontend CSP is `default-src 'self'`. Frontend builds allow WebSocket connections and inline SvelteKit hydration styles/scripts; review that policy when adding third-party resources.
+
+CORS defaults to an empty origin allowlist (no cross-origin requests). Configure origins explicitly through `cors.allowed_origins`; the middleware sets `Vary: Origin` and only returns preflight success for allowed origins and methods.
+{% endif %}
+
+## Input validation
+
+{% if cookiecutter.include_web == "y" %}
+All request input is validated through Huma struct tags. `FieldsOptionalByDefault` is `false` in `handler.Config()`; mark optional fields with `required:"false"` (or `omitempty`) rather than relying on zero values. Validation failures return 422 problem responses.
+
+## Containers
+
+{% if cookiecutter.include_docker == "y" and (cookiecutter.include_web == "y" or cookiecutter.include_workers == "y" or cookiecutter.include_cli == "y" and cookiecutter.include_orm == "y") %}
+The runtime images use `gcr.io/distroless/static-debian12:nonroot` and run as a non-root user. Build targets are named `web`, `cli`, and `worker` according to enabled features. Scan images with Trivy in the Security workflow and run `just vuln-check` for Go vulnerabilities.
+{% endif %}
+{% endif %}
+{% if cookiecutter.include_orm == "y" %}
+## Database security
+
+- Use parameterized bun queries; never interpolate untrusted input into SQL.
+- SQLite connections enable a busy timeout, immediate transactions, and WAL for file databases.
+- PostgreSQL migrations acquire a session advisory lock and run under a timeout.
+- Soft-deleted rows remain in the database; use the transaction helper in `internal/db` for multi-step writes.
+{% endif %}

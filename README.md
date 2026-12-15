@@ -10,7 +10,7 @@ This Cookiecutter template generates complete Go projects with idiomatic structu
 
 - **Go-Native Layout**: `cmd/` + `internal/` structure with flat packages, following [golang-standards/project-layout](https://github.com/golang-standards/project-layout)
 - **Modern Tooling**: Huma v2 for OpenAPI-first APIs, bun for SQL-first ORM, goose for migrations, Koanf for config, golangci-lint for linting, Justfile for task automation
-- **Production Infrastructure**: Multi-stage Docker builds with distroless runtime, independent GitHub Actions workflows, Go Releaser with cosign signing, SBOM generation with Syft
+- **Production Infrastructure**: Multi-stage Docker builds with distroless runtime, independent GitHub Actions workflows, Go Releaser with SPDX SBOM generation
 - **Modular Components**: Features are independently selectable. Choose what you need — web API, ORM, CLI, workers, Docker, CI — and the template generates only what you asked for
 - **AI Ready**: Pre-configured AGENTS.md file following the [open standard](https://agents.md/) compatible with Cursor, Aider, GitHub Copilot, and other AI coding assistants. Per-feature agent skills in `.agents/skills/` provide framework-specific guidance for Huma routes, bun models, and other components
 - **Go 1.27+ Standards**: `log/slog` structured logging, table-driven tests, proper module layout
@@ -81,7 +81,7 @@ Pick and choose the features you need. Unused components are completely removed 
 - OpenAPI-first API framework — automatic OpenAPI 3.1 documentation, request validation, and RFC 9457 error responses, all derived from Go struct tags
 - Struct-based endpoints: define inputs and outputs as Go structs, Huma generates the OpenAPI spec and validates requests automatically
 - Tag-based validation: `maxLength`, `minimum`, `maximum`, `pattern`, `enum` — all from struct tags, no separate validation library needed
-- Interactive API docs served automatically at `/docs` with Swagger UI, plus `/openapi.json` and `/openapi.yaml` endpoints
+- Interactive API docs served automatically at `/docs` (Stoplight Elements), plus `/openapi.json`, `/openapi.yaml`, and `/schemas/` endpoints (OpenAPI 3.1)
 - Chi router with battle-tested middleware: recovery, request logging, CORS, rate limiting, body limits, compression
 - Built-in CLI support via `humacli` — automatic `--port`, `-p`, and `SERVICE_PORT` env var handling
 - HTML templating with Go's stdlib `html/template` for server-rendered pages alongside the API
@@ -121,7 +121,7 @@ Pick and choose the features you need. Unused components are completely removed 
 
 - Multi-stage builds: `golang` builder stage with CGO disabled, `gcr.io/distroless/static` runtime (~2MB, no shell)
 - Version injection via build args for clean binary versioning
-- Docker Compose for local development with hot-reload, database, and Redis services
+- Docker Compose for local development with an Air dev target, database, and Redis services
 - Development script that waits for dependencies, runs migrations, and starts the application
 - Multi-architecture builds (AMD64, ARM64) via GitHub Actions
 
@@ -131,7 +131,7 @@ Pick and choose the features you need. Unused components are completely removed 
 
 - Independent workflows for faster feedback: lint, test, build, Docker, release, security, license compliance
 - Matrix testing with race detector and coverage reporting
-- Automated releases via Go Releaser v2 with cosign keyless signing and Syft SBOM generation
+- Automated releases via Go Releaser v2 with SPDX SBOM attachment
 - Security scanning with `govulncheck` and Trivy container scanning
 - Dependabot for automated dependency updates
 - License compliance checking with `go-licenses`
@@ -144,13 +144,26 @@ Pick and choose the features you need. Unused components are completely removed 
 - Detailed best practices for production-ready code including error handling, dependency management, and testing patterns
 - Context-aware instructions that adapt based on your selected features, ensuring AI assistants understand your project's architecture
 
+### Embedded Frontend (Optional)
+
+Set `include_frontend=y` with `include_web=y` to generate a minimal SvelteKit 3 / Svelte 5 static SPA embedded in the Go binary:
+
+- Static adapter with Vite dev proxy for `/api` and `/ws`
+- Embedded handler with missing-build fallback, immutable asset caching, and SPA route fallback
+- OpenAPI-to-TypeScript generation, Vitest component tests, Playwright smoke test, and test ID checker
+- Replaces the server-rendered `html/template` renderer to avoid competing HTML systems
+
+### OpenSpec (Optional)
+
+Set `include_openspec=y` to scaffold `openspec/config.yaml` and a short workflow README. Agent-specific OpenSpec skills are intentionally left to `openspec init --tools <agent>` so they stay current with the CLI.
+
 ## Smart Configuration
 
 The template intelligently configures itself based on your choices through sophisticated post-generation hooks:
 
 - **Surgical cleanup**: Only includes files and packages you actually need. Disabled features are removed entirely — no dead code, no commented-out sections
 - **Conditional Docker services**: Docker Compose generates only the services your project requires: PostgreSQL for ORM, Redis for workers or caching
-- **Feature-driven CI/CD**: GitHub Actions workflows are conditionally installed based on your selections: Docker builds only when Docker is enabled, release workflows only when CLI or web is enabled
+- **Feature-driven CI/CD**: GitHub Actions workflows are conditionally installed based on your selections: Docker builds only when a Docker target exists, release workflows only when CLI+ORM or web is enabled
 - **Framework integration**: Automatically wires together selected components (Huma with bun database dependencies, cobra with migration commands) providing working examples of how pieces fit together
 - **Dependency management**: `go mod tidy` runs automatically post-generation, ensuring clean, minimal `go.mod` and `go.sum` files
 

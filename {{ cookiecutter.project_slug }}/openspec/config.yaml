@@ -1,0 +1,31 @@
+schema: spec-driven
+
+# Project context (shown to AI when creating artifacts).
+context: |
+  {{ cookiecutter.project_name }} is a Go {{ cookiecutter.go_version }} project
+  generated from Rob's Awesome Go Template.
+  Components:{% if cookiecutter.include_web == "y" %}
+  - Web API: Chi + Huma v2 (OpenAPI-first, shared handler.Config()){% endif %}
+{% if cookiecutter.include_orm == "y" %}
+  - Database: bun + goose (PostgreSQL production, SQLite local/tests;
+    migrations embedded and append-only){% endif %}{% if cookiecutter.include_cli == "y" and cookiecutter.include_orm == "y" %}
+  - CLI: cobra{% endif %}{% if cookiecutter.include_workers == "y" %}
+  - Workers: Asynq{% endif %}{% if cookiecutter.include_frontend == "y" and cookiecutter.include_web == "y" %}
+  - Frontend: SvelteKit static SPA embedded in the Go binary{% endif %}
+
+  Follow AGENTS.md and docs/dev/ as the source of truth for conventions.
+
+# Per-artifact rules.
+rules:
+  proposal:
+    - List affected commands, tests, and documentation.
+    - Call out schema/migration changes explicitly; applied migrations are immutable.
+  design:
+    - Include failure modes, validation, and security implications.
+    - For web changes, state the OpenAPI contract impact and auth requirements.
+  specs:
+    - Use SHALL requirements with testable scenarios.
+    - Include tests for happy paths, validation failures, and error responses.
+  tasks:
+    - Include formatting, linting, test, and documentation updates.
+    - Regenerate OpenAPI schema and snapshots when the API changes.

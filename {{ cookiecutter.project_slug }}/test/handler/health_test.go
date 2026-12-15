@@ -2,44 +2,32 @@ package handler_test
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+{% if cookiecutter.include_orm == "y" %}
+	"{{ cookiecutter.import_path }}/test/util"
+{% endif %}
 
 	"{{ cookiecutter.import_path }}/internal/handler"
-	"{{ cookiecutter.import_path }}/internal/model"
-	"{{ cookiecutter.import_path }}/internal/service"
-	"{{ cookiecutter.import_path }}/test/util"
-
-	"log/slog"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func setupHealthTest(t *testing.T) *chi.Mux {
-	t.Helper()
-
-	db := util.TestDB(t)
-	util.CreateTables(t, db, &model.Item{})
-
-	service.Init(db, slog.Default(), "test-secret", "test-api-key")
-	t.Cleanup(func() { _ = service.Close() })
-
-	r := chi.NewRouter()
-	r.Get("/health", handler.HealthCheck(db, slog.Default()))
-
-	return r
-}
-
 func TestHealthCheck(t *testing.T) {
-
-	r := setupHealthTest(t)
-
+{% if cookiecutter.include_orm == "y" %}
+	env := util.NewTestEnv(t)
+	r := chi.NewRouter()
+	r.Get("/health", handler.HealthCheck(env.DB.DB, slog.Default()))
+{% else %}
+	r := chi.NewRouter()
+	r.Get("/health", handler.HealthCheck(slog.Default()))
+{% endif %}
 	req := httptest.NewRequest(http.MethodGet, "/health", nil)
 	w := httptest.NewRecorder()
-
 	r.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusOK, w.Code)
@@ -49,16 +37,28 @@ func TestHealthCheck(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &result))
 	assert.Equal(t, "ok", result["status"])
 }
+{% if cookiecutter.include_orm == "y" %}
 
 func TestHealthCheckNilDB(t *testing.T) {
-
 	r := chi.NewRouter()
 	r.Get("/health", handler.HealthCheck(nil, slog.Default()))
-
 	req := httptest.NewRequest(http.MethodGet, "/health", nil)
 	w := httptest.NewRecorder()
-
 	r.ServeHTTP(w, req)
-
 	assert.Equal(t, http.StatusOK, w.Code)
 }
+
+func TestHealthCheckUnavailableDatabase(t *testing.T) {
+	env := util.NewTestEnv(t)
+	require.NoError(t, env.DB.Close())
+	r := chi.NewRouter()
+	r.Get("/health", handler.HealthCheck(env.DB.DB, slog.Default()))
+	req := httptest.NewRequest(http.MethodGet, "/health", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusServiceUnavailable, w.Code)
+	var result map[string]string
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &result))
+	assert.Equal(t, "error", result["status"])
+}
+{% endif %}

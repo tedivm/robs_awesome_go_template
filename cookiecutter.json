@@ -20,5 +20,7 @@
     "include_cli": "y",
     "include_workers": "n",
     "include_docker": "y",
-    "include_ai": "y"
+    "include_ai": "y",
+    "include_frontend": "n",
+    "include_openspec": "n"
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"os"
@@ -14,61 +15,61 @@ import (
 )
 
 func main() {
-	// Load config
+	if err := run(); err != nil {
+		fmt.Fprintf(os.Stderr, "worker: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
 	cfg, err := config.Load()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "failed to load config: %v\n", err)
-		os.Exit(1)
+		return fmt.Errorf("load config: %w", err)
 	}
-
 	if err := cfg.Validate(); err != nil {
-		fmt.Fprintf(os.Stderr, "invalid config: %v\n", err)
-		os.Exit(1)
+		return fmt.Errorf("invalid config: %w", err)
 	}
-
-	// Create logger
+{% if cookiecutter.include_web == "y" %}
+	if cfg.Server.Environment == "production" {
+		if err := cfg.ValidateForProduction(); err != nil {
+			return fmt.Errorf("production config invalid: %w", err)
+		}
+	}
+{% endif %}
 	var level slog.Level
 	if err := level.UnmarshalText([]byte(cfg.Log.Level)); err != nil {
 		level = slog.LevelInfo
 	}
-
-	var logHandler slog.Handler
+	var handler slog.Handler
 	if cfg.Log.Format == "json" {
-		logHandler = slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level})
+		handler = slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level})
 	} else {
-		logHandler = slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: level})
+		handler = slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: level})
 	}
-	logger := slog.New(logHandler)
+	logger := slog.New(handler)
 	slog.SetDefault(logger)
 
 	if cfg.Redis.Addr == "" {
-		logger.Error("redis addr is not set — cannot start worker")
-		os.Exit(1)
+		return fmt.Errorf("redis addr is not set — cannot start worker")
 	}
-
 	redisOpt := asynq.RedisClientOpt{
 		Addr:     cfg.Redis.Addr,
 		Password: cfg.Redis.Password,
 		DB:       cfg.Redis.DB,
 	}
-
 	srv := worker.NewServer(redisOpt, logger)
 	mux := worker.NewMux(logger)
 
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
 	logger.Info("worker starting")
-
-	go func() {
-		if err := srv.Run(mux); err != nil {
-			logger.Error("worker server failed", slog.String("error", err.Error()))
-		}
-	}()
-
-	// Graceful shutdown
-	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-	<-quit
-
+	if err := srv.Start(mux); err != nil {
+		return fmt.Errorf("start worker server: %w", err)
+	}
+	<-ctx.Done()
 	logger.Info("shutting down worker")
 	srv.Shutdown()
 	logger.Info("worker stopped")
+	return nil
 }

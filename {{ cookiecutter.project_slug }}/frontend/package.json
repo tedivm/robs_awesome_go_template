@@ -1,0 +1,37 @@
+{
+	"name": "frontend",
+	"version": "0.0.1",
+	"private": true,
+	"type": "module",
+	"imports": {
+		"#lib": "./src/lib/index.js",
+		"#lib/*": "./src/lib/*"
+	},
+	"engines": {
+		"node": ">=26"
+	},
+	"scripts": {
+		"dev": "vite dev",
+		"build": "vite build",
+		"preview": "vite preview",
+		"prepare": "svelte-kit sync || echo ''",
+		"generate:api": "openapi-typescript src/lib/api/schema.json -o src/lib/api/schema.d.ts",
+		"test:component": "vitest run",
+		"test:component:watch": "vitest",
+		"test:e2e": "playwright test"
+	},
+	"devDependencies": {
+		"@playwright/test": "^1.65.2",
+		"@sveltejs/adapter-static": "^4.0.1",
+		"@sveltejs/kit": "^3.5.2",
+		"@sveltejs/vite-plugin-svelte": "^7.3.3",
+		"@testing-library/jest-dom": "^8.0.0",
+		"@testing-library/svelte": "^5.4.2",
+		"jsdom": "^31.0.1",
+		"openapi-typescript": "^7.13.0",
+		"svelte": "^5.60.2",
+		"typescript": "^6.0.3",
+		"vite": "^8.4.2",
+		"vitest": "^5.1.2"
+	}
+}

@@ -1,5 +1,6 @@
 # Binaries
 bin/
+dist/
 *.exe
 *.exe~
 *.dll
@@ -18,6 +19,11 @@ coverage.xml
 cover.out
 *.coverprofile
 profile.cov
+
+# Local databases
+*.db
+*.db-shm
+*.db-wal
 
 # Dependency directories
 vendor/
@@ -52,3 +58,19 @@ air.log
 
 # SBOM output
 *.spdx.json
+{% if cookiecutter.include_frontend == "y" and cookiecutter.include_web == "y" %}
+
+# Frontend build output and test artifacts
+frontend/node_modules/
+frontend/build/
+frontend/.svelte-kit/
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
+frontend/test-creds.json
+
+# Embedded SPA build output: keep only the placeholder so `go:embed all:dist`
+# works on a clean checkout without Node installed.
+cmd/{{ cookiecutter.project_slug }}/dist/*
+!cmd/{{ cookiecutter.project_slug }}/dist/.keep
+{% endif %}

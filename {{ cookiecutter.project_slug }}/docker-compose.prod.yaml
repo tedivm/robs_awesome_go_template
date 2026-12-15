@@ -3,33 +3,41 @@ services:
   web:
     build:
       context: .
-      target: web-build
+      target: web
+      args:
+        VERSION: ${VERSION:-dev}
+        COMMIT: ${COMMIT:-unknown}
+        DATE: ${DATE:-unknown}
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      - "9090:9090"
     environment:
-      - APP_SERVER_ENVIRONMENT=production
-      - APP_LOG_LEVEL=info
+      - CONFIG_PATH=/app/configs/config.yaml
+      - APP_SERVER__ENVIRONMENT=production
+      - APP_SERVER__PORT=9090
+      - APP_LOG__LEVEL=info
 {% if cookiecutter.include_orm == "y" %}
-      - APP_DATABASE_DRIVER=postgres
-      - APP_DATABASE_DSN=host=db user=postgres password=${DB_PASSWORD:-postgres} dbname=app port=5432 sslmode=disable
+      - APP_DATABASE__DRIVER=postgres
+      - APP_DATABASE__DSN=postgres://postgres:${DB_PASSWORD:?DB_PASSWORD must be set}@db:5432/app?sslmode=disable
 {% endif %}{% if cookiecutter.include_workers == "y" %}
-      - APP_REDIS_ADDR=redis:6379
+      - APP_REDIS__ADDR=redis:6379
 {% endif %}
-    {% if cookiecutter.include_orm == "y" and cookiecutter.include_workers == "y" %}depends_on:
+      - APP_AUTH__AUTH_METHOD=api_key
+      - APP_AUTH__JWT_SECRET=${APP_AUTH__JWT_SECRET:?APP_AUTH__JWT_SECRET must be set}
+      - APP_AUTH__API_KEY=${APP_AUTH__API_KEY:?APP_AUTH__API_KEY must be set}
+    volumes:
+      - ./configs/config.yaml:/app/configs/config.yaml:ro
+{% if cookiecutter.include_orm == "y" or cookiecutter.include_workers == "y" %}
+    depends_on:
+{% if cookiecutter.include_orm == "y" %}
       db:
         condition: service_healthy
+{% endif %}{% if cookiecutter.include_workers == "y" %}
       redis:
         condition: service_started
-    {% elif cookiecutter.include_orm == "y" %}
-    depends_on:
-      db:
-        condition: service_healthy
-    {% elif cookiecutter.include_workers == "y" %}
-    depends_on:
-      redis:
-        condition: service_started
-    {% endif %}deploy:
+{% endif %}
+{% endif %}
+    deploy:
       resources:
         limits:
           memory: 512M
@@ -41,25 +49,27 @@ services:
   worker:
     build:
       context: .
-      target: worker-build
+      target: worker
+      args:
+        VERSION: ${VERSION:-dev}
+        COMMIT: ${COMMIT:-unknown}
+        DATE: ${DATE:-unknown}
     restart: unless-stopped
     environment:
-      - APP_LOG_LEVEL=info
-      - APP_REDIS_ADDR=redis:6379
+      - APP_LOG__LEVEL=info
+      - APP_REDIS__ADDR=redis:6379
 {% if cookiecutter.include_orm == "y" %}
-      - APP_DATABASE_DRIVER=postgres
-      - APP_DATABASE_DSN=host=db user=postgres password=${DB_PASSWORD:-postgres} dbname=app port=5432 sslmode=disable
+      - APP_DATABASE__DRIVER=postgres
+      - APP_DATABASE__DSN=postgres://postgres:${DB_PASSWORD:?DB_PASSWORD must be set}@db:5432/app?sslmode=disable
 {% endif %}
-    {% if cookiecutter.include_orm == "y" %}depends_on:
+    depends_on:
+{% if cookiecutter.include_orm == "y" %}
       db:
         condition: service_healthy
+{% endif %}
       redis:
         condition: service_started
-    {% else %}
-    depends_on:
-      redis:
-        condition: service_started
-    {% endif %}deploy:
+    deploy:
       resources:
         limits:
           memory: 256M
@@ -69,11 +79,11 @@ services:
 
 {% endif %}{% if cookiecutter.include_orm == "y" %}
   db:
-    image: postgres:17
+    image: postgres:17.12
     restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
       POSTGRES_DB: app
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -85,14 +95,15 @@ services:
 
 {% endif %}{% if cookiecutter.include_workers == "y" %}
   redis:
-    image: redis:7-alpine
+    image: redis:7.4-alpine
     restart: unless-stopped
     volumes:
       - redisdata:/data
 
-{% endif %}volumes:
+{% endif %}{% if cookiecutter.include_orm == "y" or cookiecutter.include_workers == "y" %}
+volumes:
 {% if cookiecutter.include_orm == "y" %}
   pgdata:
 {% endif %}{% if cookiecutter.include_workers == "y" %}
   redisdata:
-{% endif %}
+{% endif %}{% endif %}

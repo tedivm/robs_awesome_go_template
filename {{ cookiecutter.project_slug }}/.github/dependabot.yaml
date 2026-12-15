@@ -11,3 +11,10 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 10
+{% if cookiecutter.include_docker == "y" and (cookiecutter.include_web == "y" or cookiecutter.include_workers == "y" or cookiecutter.include_cli == "y" and cookiecutter.include_orm == "y") %}
+
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+{% endif %}

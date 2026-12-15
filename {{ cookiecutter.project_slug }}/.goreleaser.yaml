@@ -2,7 +2,11 @@ version: 2
 
 before:
   hooks:
-    - go mod tidy
+    - go mod tidy{% if cookiecutter.include_web == "y" and cookiecutter.include_frontend == "y" %}
+    - npm --prefix frontend ci
+    - npm --prefix frontend run build
+    - mkdir -p cmd/{{ cookiecutter.project_slug }}/dist
+    - cp -r frontend/build/. cmd/{{ cookiecutter.project_slug }}/dist/{% endif %}
 
 env:
   - IMPORT_PATH={{ cookiecutter.import_path }}
@@ -25,9 +29,7 @@ builds:
 {% raw %}
       - -s -w -X {{ .Env.IMPORT_PATH }}/internal/version.Version={{ .Tag }} -X {{ .Env.IMPORT_PATH }}/internal/version.Commit={{ .Commit }} -X {{ .Env.IMPORT_PATH }}/internal/version.Date={{ .Date }}
 {% endraw %}
-{% endif %}
-{% if cookiecutter.include_cli == "y" and cookiecutter.include_orm == "y" %}
-
+{% endif %}{% if cookiecutter.include_cli == "y" and cookiecutter.include_orm == "y" %}
   - id: cli
     main: ./cmd/cli
     binary: cli
@@ -45,16 +47,15 @@ builds:
       - -s -w -X {{ .Env.IMPORT_PATH }}/internal/version.Version={{ .Tag }} -X {{ .Env.IMPORT_PATH }}/internal/version.Commit={{ .Commit }} -X {{ .Env.IMPORT_PATH }}/internal/version.Date={{ .Date }}
 {% endraw %}
 {% endif %}
-
 archives:
-  - format: tar.gz
+  - formats: [tar.gz]
     name_template: >-
 {% raw %}
       {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
 {% endraw %}
     format_overrides:
       - goos: windows
-        format: zip
+        formats: [zip]
 
 checksum:
   name_template: SHA256SUMS

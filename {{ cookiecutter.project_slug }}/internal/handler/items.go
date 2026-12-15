@@ -2,8 +2,6 @@ package handler
 
 import (
 	"context"
-	"errors"
-	"log/slog"
 	"net/http"
 
 	"{{ cookiecutter.import_path }}/internal/service"
@@ -20,22 +18,16 @@ type ListResponse struct {
 	Offset int64              `json:"offset" doc:"Current offset"`
 }
 
-// Setup registers all API routes.
-func Setup(api huma.API, logger *slog.Logger) {
-	// Auth routes (login to get JWT token)
-	SetupAuth(api, logger)
-
-	// GET /api/v1/items — List items
-	huma.Get(api, "/api/v1/items", func(ctx context.Context, input *struct {
+func (s *Server) registerItems(api huma.API) {
+	huma.Register(api, operation("list-items", http.MethodGet, "/api/v1/items", "List items", http.StatusOK, true), func(ctx context.Context, input *struct {
 		Limit  int `query:"limit" minimum:"1" maximum:"100" default:"20" doc:"Max items to return"`
 		Offset int `query:"offset" minimum:"0" default:"0" doc:"Offset for pagination"`
 	}) (*struct {
 		Body ListResponse
 	}, error) {
-		items, total, err := service.ListItemsWithCount(ctx, int64(input.Limit), int64(input.Offset))
+		items, total, err := s.Services.Items.ListItemsWithCount(ctx, int64(input.Limit), int64(input.Offset))
 		if err != nil {
-			logger.ErrorContext(ctx, "list items failed", "error", err)
-			return nil, huma.NewError(http.StatusInternalServerError, "internal server error")
+			return nil, s.httpErr(err)
 		}
 		return &struct{ Body ListResponse }{
 			Body: ListResponse{
@@ -47,81 +39,55 @@ func Setup(api huma.API, logger *slog.Logger) {
 		}, nil
 	})
 
-	// POST /api/v1/items — Create item
-	huma.Post(api, "/api/v1/items", func(ctx context.Context, input *struct {
+	huma.Register(api, operation("create-item", http.MethodPost, "/api/v1/items", "Create an item", http.StatusCreated, true), func(ctx context.Context, input *struct {
 		Body struct {
-			Name        string `json:"name" maxLength:"255" doc:"Item name"`
-			Description string `json:"description" maxLength:"10000" doc:"Item description"`
+			Name        string `json:"name" required:"true" maxLength:"255" doc:"Item name"`
+			Description string `json:"description" required:"false" maxLength:"10000" doc:"Item description"`
 		}
-	}) (*struct {
-		Status int
-		Body   service.ItemRead
-	}, error) {
-		item, err := service.CreateItem(ctx, input.Body.Name, input.Body.Description)
-		if err != nil {
-			if errors.Is(err, service.ErrInvalid) {
-				return nil, huma.NewError(http.StatusBadRequest, "invalid input")
-			}
-			logger.ErrorContext(ctx, "create item failed", "error", err)
-			return nil, huma.NewError(http.StatusInternalServerError, "internal server error")
-		}
-		return &struct {
-			Status int
-			Body   service.ItemRead
-		}{Status: http.StatusCreated, Body: item}, nil
-	})
-
-	// GET /api/v1/items/{id} — Get item
-	huma.Get(api, "/api/v1/items/{id}", func(ctx context.Context, input *struct {
-		ID uuid.UUID `path:"id" doc:"Item ID"`
 	}) (*struct {
 		Body service.ItemRead
 	}, error) {
-		item, err := service.GetItem(ctx, input.ID)
+		item, err := s.Services.Items.CreateItem(ctx, input.Body.Name, input.Body.Description)
 		if err != nil {
-			if errors.Is(err, service.ErrNotFound) {
-				return nil, huma.NewError(http.StatusNotFound, "item not found")
-			}
-			logger.ErrorContext(ctx, "get item failed", "error", err)
-			return nil, huma.NewError(http.StatusInternalServerError, "internal server error")
+			return nil, s.httpErr(err)
 		}
 		return &struct{ Body service.ItemRead }{Body: item}, nil
 	})
 
-	// PUT /api/v1/items/{id} — Update item
-	huma.Put(api, "/api/v1/items/{id}", func(ctx context.Context, input *struct {
+	huma.Register(api, operation("get-item", http.MethodGet, "/api/v1/items/{id}", "Get an item", http.StatusOK, true), func(ctx context.Context, input *struct {
+		ID uuid.UUID `path:"id" doc:"Item ID"`
+	}) (*struct {
+		Body service.ItemRead
+	}, error) {
+		item, err := s.Services.Items.GetItem(ctx, input.ID)
+		if err != nil {
+			return nil, s.httpErr(err)
+		}
+		return &struct{ Body service.ItemRead }{Body: item}, nil
+	})
+
+	huma.Register(api, operation("update-item", http.MethodPut, "/api/v1/items/{id}", "Update an item", http.StatusOK, true), func(ctx context.Context, input *struct {
 		ID   uuid.UUID `path:"id" doc:"Item ID"`
 		Body struct {
-			Name        *string `json:"name" maxLength:"255" doc:"Item name"`
-			Description *string `json:"description" maxLength:"10000" doc:"Item description"`
+			Name        *string `json:"name" required:"false" maxLength:"255" doc:"Item name"`
+			Description *string `json:"description" required:"false" maxLength:"10000" doc:"Item description"`
 		}
 	}) (*struct {
 		Body service.ItemRead
 	}, error) {
-		item, err := service.UpdateItem(ctx, input.ID, input.Body.Name, input.Body.Description)
+		item, err := s.Services.Items.UpdateItem(ctx, input.ID, input.Body.Name, input.Body.Description)
 		if err != nil {
-			if errors.Is(err, service.ErrNotFound) {
-				return nil, huma.NewError(http.StatusNotFound, "item not found")
-			}
-			logger.ErrorContext(ctx, "update item failed", "error", err)
-			return nil, huma.NewError(http.StatusInternalServerError, "internal server error")
+			return nil, s.httpErr(err)
 		}
 		return &struct{ Body service.ItemRead }{Body: item}, nil
 	})
 
-	// DELETE /api/v1/items/{id} — Delete item
-	huma.Delete(api, "/api/v1/items/{id}", func(ctx context.Context, input *struct {
+	huma.Register(api, operation("delete-item", http.MethodDelete, "/api/v1/items/{id}", "Delete an item", http.StatusNoContent, true), func(ctx context.Context, input *struct {
 		ID uuid.UUID `path:"id" doc:"Item ID"`
-	}) (*struct {
-		Status int
-	}, error) {
-		if err := service.DeleteItem(ctx, input.ID); err != nil {
-			if errors.Is(err, service.ErrNotFound) {
-				return nil, huma.NewError(http.StatusNotFound, "item not found")
-			}
-			logger.ErrorContext(ctx, "delete item failed", "error", err)
-			return nil, huma.NewError(http.StatusInternalServerError, "internal server error")
+	}) (*struct{}, error) {
+		if err := s.Services.Items.DeleteItem(ctx, input.ID); err != nil {
+			return nil, s.httpErr(err)
 		}
-		return &struct{ Status int }{Status: http.StatusNoContent}, nil
+		return nil, nil
 	})
 }
